@@ -13,9 +13,19 @@ Burock DoCo'nun Android sürümü. Yerel Kotlin + Jetpack Compose, en düşük A
 ## Paket adları
 
 - Gerçek uygulama: `com.burock.doco`
-- Deneme uygulaması: `com.burock.doco.deneme`, sadece debug anahtarıyla imzalanır.
+- Debug derlemesi: `com.burock.doco.debug`, gerçek sürümle yan yana durabilir.
+- Eski deneme uygulaması (`com.burock.doco.deneme`) artık kullanılmıyor.
+
+## Yapı (`app/src/main/java/com/burock/doco/`)
+
+- `engine`: indirme motoru (yt-dlp, gallery-dl, ffmpeg, kayıt, ön plan servisi, Instagram girişi). `ui` ya da `data` kullanmaz.
+- `data`: ayarlar (DataStore). Dil burada değil, Android'in uygulama dili ayarında durur.
+- `ui`: Compose ekranları. Material kullanılmaz; bütün renkler `LocalDocoColors` üzerinden gelir, ekranlara sabit renk yazılmaz.
+- `ui/Themes.kt` masaüstündeki `src/js/theme.js` dosyasının karşılığıdır. Masaüstü değişirse `scripts/theme-golden.mjs` ile beklenen değerler yenilenir ve Kotlin tarafı da güncellenir.
+- Tasarım kaynağı `design-reference/README.md`. Dokunulan her öğe en az 48 dp, yazılar `sp`, metinler `values/` (İngilizce) ve `values-tr/` içinde.
 
 ## Derleme
 
 `gradlew.bat :app:assembleDebug` (JDK 21, Android SDK yolu `local.properties` içinde).
+Emülatör için `-Pemulator` eklenir (x86_64, sadece debug). Birim testleri: `gradlew.bat :app:testDebugUnitTest`.
 gallery-dl derleme sırasında sabit sürüm ve SHA-256 ile PyPI'dan indirilir. Python, ffmpeg ve QuickJS `ytdlnis_packages` ile gelir.
