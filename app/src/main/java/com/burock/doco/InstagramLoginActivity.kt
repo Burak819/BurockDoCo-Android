@@ -1,0 +1,58 @@
+package com.burock.doco
+
+import android.annotation.SuppressLint
+import android.os.Bundle
+import android.view.WindowManager
+import android.webkit.CookieManager
+import android.webkit.WebStorage
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.activity.ComponentActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+
+/** The user signs in on Instagram's own page; only the resulting cookies are kept, encrypted. */
+class InstagramLoginActivity : ComponentActivity() {
+    private var done = false
+
+    @SuppressLint("SetJavaScriptEnabled")
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        // Keeps the password out of screenshots and the recent apps list.
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        val web = WebView(this)
+        web.settings.javaScriptEnabled = true
+        web.settings.domStorageEnabled = true
+        web.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) = takeCookies()
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) = takeCookies()
+        }
+        setContentView(web)
+        ViewCompat.setOnApplyWindowInsetsListener(web) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        web.loadUrl("$SITE/accounts/login/")
+    }
+
+    private fun takeCookies() {
+        val manager = CookieManager.getInstance()
+        val cookies = manager.getCookie(SITE).orEmpty().split(';')
+            .map { it.trim().split('=', limit = 2) }
+            .filter { it.size == 2 }
+            .associate { (name, value) -> name to value }
+        if (done || cookies["sessionid"].isNullOrEmpty()) return
+        done = true
+        CookieVault(this).save(cookies)
+        // WebView keeps its own copy unencrypted, so it is wiped right away.
+        manager.removeAllCookies { manager.flush() }
+        WebStorage.getInstance().deleteAllData()
+        AppLog.add("Instagram: giriş yapıldı, ${cookies.size} çerez şifreli saklandı")
+        finish()
+    }
+
+    private companion object {
+        const val SITE = "https://www.instagram.com"
+    }
+}

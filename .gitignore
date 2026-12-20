@@ -1,0 +1,30 @@
+# Signing keys and passwords must never get here
+*.jks
+*.keystore
+*.p12
+*.password
+keystore.properties
+
+# Session cookies and local test files
+cookies*.txt
+*.cookies
+/test-files/
+/test-results/
+
+# Machine-specific and build output
+local.properties
+.gradle/
+.kotlin/
+build/
+captures/
+.cxx/
+*.apk
+*.aab
+
+# IDE / OS
+.idea/
+*.iml
+.vscode/
+Thumbs.db
+Desktop.ini
+.DS_Store
