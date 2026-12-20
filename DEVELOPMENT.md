@@ -18,4 +18,4 @@ Burock DoCo'nun Android sürümü. Yerel Kotlin + Jetpack Compose, en düşük A
 ## Derleme
 
 `gradlew.bat :app:assembleDebug` (JDK 21, Android SDK yolu `local.properties` içinde).
-Python paketleri (gallery-dl ve bağımlılıkları) derleme sırasında sabit sürüm ve SHA-256 ile PyPI'dan indirilir.
+gallery-dl derleme sırasında sabit sürüm ve SHA-256 ile PyPI'dan indirilir. Python, ffmpeg ve QuickJS `ytdlnis_packages` ile gelir.

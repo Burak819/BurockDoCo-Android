@@ -6,7 +6,10 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
-/** Downloads pinned pure-Python wheels, checks their SHA-256 and puts them in assets/wheels. */
+/**
+ * Downloads pinned pure-Python wheels, checks their SHA-256 and puts them in assets/wheels.
+ * Only gallery-dl is needed: its dependencies come with the Python package.
+ */
 abstract class FetchWheels : DefaultTask() {
     @get:Input
     abstract val wheels: MapProperty<String, String>
@@ -35,16 +38,6 @@ val fetchWheels = tasks.register<FetchWheels>("fetchWheels") {
         mapOf(
             "$pypi/9a/17/a923cb2070245a450d306b17918d5e6ba8d152c3edb7a2855d34cae9e5d3/gallery_dl-1.32.22-py3-none-any.whl" to
                 "f174599733cb80aa579efc14304850de9b1704f217b220b52bbd34f9d5187655",
-            "$pypi/a0/f4/c67b0b3f1b9245e8d266f0f112c500d50e5b4e83cb6f3b71b6528104182a/requests-2.34.2-py3-none-any.whl" to
-                "2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0",
-            "$pypi/2a/6c/4df62db7d535c9b55abf7dfc92f86f15234eb82f7f45ce9ffc2be9f70743/urllib3-2.8.1-py3-none-any.whl" to
-                "12e17a1ecf5a4b92c85b50e43c624b039033bf0ffadb98f77cd8e53fa57b0435",
-            "$pypi/6d/39/5eec3296860b94ac20bb8ed807725b88f6adfab3f343df592afd975f5f86/certifi-2026.11.20-py3-none-any.whl" to
-                "7422df25243767b9877031a2248cb14d09ddac9beee846f4cef3d5c9191d488f",
-            "$pypi/30/a7/caf58945e4b58d65a2e1600a58874c054186ed409c4ea39de423a0862dcb/idna-3.22-py3-none-any.whl" to
-                "31a31af1332d71003834bba75d6ace36b5c68932a27e803d745d3fb0e78988e4",
-            "$pypi/d2/0d/07ab8eb9b7015274353eac2add4067bde1ab1b51912bbae505392905eedd/charset_normalizer-3.5.3-py3-none-any.whl" to
-                "96e268b0cbda016ac519513294fcd17032264085b600abaac58b93049477e132",
         ),
     )
 }
@@ -104,7 +97,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.1")
     implementation("androidx.core:core-ktx:1.20.0")
-    implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")
-    implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
+    // Only native files and the yt-dlp file are used, so their Android UI dependencies stay out.
+    implementation("io.github.deniscerri:ytdlnis_packages.python:3.14.10-1") { isTransitive = false }
+    implementation("io.github.deniscerri:ytdlnis_packages.ffmpeg:9.0.2-1") { isTransitive = false }
     testImplementation("junit:junit:4.13.2")
 }

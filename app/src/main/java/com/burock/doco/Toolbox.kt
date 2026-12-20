@@ -1,9 +1,11 @@
 package com.burock.doco
 
 import android.content.Context
-import com.yausername.ffmpeg.FFmpeg
-import com.yausername.youtubedl_android.YoutubeDL
+import com.deniscerri.ytdl.python.library.R as PythonR
 import java.io.File
+import java.io.InputStream
+import java.net.URL
+import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 /** Starts the bundled programs: Python (yt-dlp, gallery-dl), ffmpeg and QuickJS. */
@@ -11,9 +13,9 @@ class Toolbox(private val context: Context) {
     class Result(val exitCode: Int, val output: String, val millis: Long)
 
     private val bin = File(context.applicationInfo.nativeLibraryDir)
-    private val base = File(context.noBackupFilesDir, YoutubeDL.baseName)
-    private val packages = File(base, "packages")
-    private val ytDlp = File(base, "${YoutubeDL.ytdlpDirName}/${YoutubeDL.ytdlpBin}")
+    private val base = File(context.noBackupFilesDir, "tools")
+    private val pythonHome = File(base, "python/usr")
+    private val ytDlp = File(base, "yt-dlp")
     private val site = File(context.noBackupFilesDir, "site")
     private val home = File(context.noBackupFilesDir, "home").apply { mkdirs() }
     private val quickJs = File(bin, "libqjs.so")
@@ -24,30 +26,50 @@ class Toolbox(private val context: Context) {
     @Volatile
     private var process: Process? = null
 
-    /** Unpacks everything on first start; later calls return quickly. */
+    /** Unpacks everything after an install or update; later calls return quickly. */
     fun prepare() = synchronized(Toolbox::class.java) {
-        YoutubeDL.init(context)
-        FFmpeg.init(context)
-        unpackWheels()
+        val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
+        val stamp = File(base, ".installed")
+        if (stamp.exists() && stamp.readText() == installed) return@synchronized
+        // Left behind by the earlier youtubedl-android build.
+        File(context.noBackupFilesDir, "youtubedl-android").deleteRecursively()
+        File(base, "python").deleteRecursively()
+        site.deleteRecursively()
+        unzip(File(bin, "libpython.zip.so").inputStream(), File(base, "python"))
+        context.assets.list("wheels")!!.forEach { unzip(context.assets.open("wheels/$it"), site) }
+        // A yt-dlp updated inside the app is newer than the packaged one, so it stays.
+        if (!ytDlp.exists()) context.resources.openRawResource(PythonR.raw.ytdlp).use { it.copyInto(ytDlp) }
+        stamp.writeText(installed)
     }
 
-    private fun unpackWheels() {
-        val names = context.assets.list("wheels")!!.sorted()
-        val stamp = File(site, ".wheels")
-        if (stamp.exists() && stamp.readText() == names.joinToString()) return
-        site.deleteRecursively()
-        names.forEach { name ->
-            ZipInputStream(context.assets.open("wheels/$name").buffered()).use { zip ->
-                generateSequence { zip.nextEntry }.filterNot { it.isDirectory }.forEach { entry ->
-                    val target = File(site, entry.name)
-                    check(target.canonicalPath.startsWith(site.canonicalPath + File.separator))
-                    target.parentFile!!.mkdirs()
-                    target.outputStream().use { zip.copyTo(it) }
-                }
-            }
+    private fun unzip(source: InputStream, folder: File) = ZipInputStream(source.buffered()).use { zip ->
+        generateSequence { zip.nextEntry }.filterNot { it.isDirectory }.forEach { entry ->
+            val target = File(folder, entry.name)
+            check(target.canonicalPath.startsWith(folder.canonicalPath + File.separator))
+            zip.copyInto(target)
         }
-        stamp.writeText(names.joinToString())
     }
+
+    private fun InputStream.copyInto(target: File) {
+        target.parentFile!!.mkdirs()
+        target.outputStream().use { copyTo(it) }
+    }
+
+    /** Fetches the latest official yt-dlp and checks it against the published SHA-256. False if already current. */
+    fun updateYtDlp(): Boolean {
+        val release = "https://github.com/yt-dlp/yt-dlp/releases/latest/download"
+        val expected = URL("$release/SHA2-256SUMS").readText().lines()
+            .single { it.endsWith("  yt-dlp") }.substringBefore(' ')
+        if (sha256(ytDlp) == expected) return false
+        val fresh = File(base, "yt-dlp.new")
+        URL("$release/yt-dlp").openStream().use { it.copyInto(fresh) }
+        check(sha256(fresh) == expected) { "İndirilen yt-dlp doğrulanamadı" }
+        check(fresh.renameTo(ytDlp)) { "Yeni yt-dlp yerine konamadı" }
+        return true
+    }
+
+    private fun sha256(file: File) = MessageDigest.getInstance("SHA-256").digest(file.readBytes())
+        .joinToString("") { "%02x".format(it) }
 
     /** [withJs] false leaves yt-dlp without any JavaScript engine, for the comparison. */
     fun ytDlp(vararg args: String, withJs: Boolean = true, onLine: (String) -> Unit = {}): Result {
@@ -94,9 +116,9 @@ class Toolbox(private val context: Context) {
         val start = System.nanoTime()
         val builder = ProcessBuilder(command).redirectErrorStream(true).directory(home)
         builder.environment().apply {
-            put("LD_LIBRARY_PATH", "$packages/python/usr/lib:$packages/ffmpeg/usr/lib")
-            put("SSL_CERT_FILE", "$packages/python/usr/etc/tls/cert.pem")
-            put("PYTHONHOME", "$packages/python/usr")
+            put("LD_LIBRARY_PATH", "$bin")
+            put("SSL_CERT_FILE", "$pythonHome/etc/tls/cert.pem")
+            put("PYTHONHOME", "$pythonHome")
             // gallery-dl hands some videos to yt-dlp, so it must be importable too.
             put("PYTHONPATH", "$site:$ytDlp")
             put("PYTHONIOENCODING", "utf-8")

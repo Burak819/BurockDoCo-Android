@@ -1,7 +1,6 @@
 package com.burock.doco
 
 import android.content.Context
-import com.yausername.youtubedl_android.YoutubeDL
 import java.io.File
 
 enum class Job(val title: String, val needsLink: Boolean = false) {
@@ -64,8 +63,7 @@ class Jobs(private val context: Context, private val tools: Toolbox, private val
 
     private fun update() {
         AppLog.add("Önce: yt-dlp ${version()}")
-        val status = YoutubeDL.updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
-        AppLog.add("Güncelleme: $status")
+        AppLog.add(if (tools.updateYtDlp()) "Güncelleme: indirildi, SHA-256 doğrulandı" else "Güncelleme: zaten güncel")
         AppLog.add("Sonra: yt-dlp ${version()}")
     }
 
