@@ -271,8 +271,9 @@ fun BatteryHelp(centered: Boolean, onClose: () -> Unit) {
         if (free) DocoText(stringResource(R.string.battery_free), color = c.success, size = 12, lineHeight = 20.sp)
         if (PowerSettings.isXiaomi) Column(Modifier.fillMaxWidth().border(1.dp, c.border2).padding(14.dp, 12.dp), Arrangement.spacedBy(6.dp)) {
             DocoText(stringResource(R.string.battery_xiaomi), color = c.dim, size = 11)
-            DocoText("( ) " + stringResource(R.string.battery_saver), color = c.dim, size = 12)
             DocoText("(•) " + stringResource(R.string.battery_no_limit), color = c.accentText, size = 12, weight = FontWeight.Bold)
+            DocoText("( ) " + stringResource(R.string.battery_saver), color = c.dim, size = 12)
+            DocoText("( ) " + stringResource(R.string.battery_close), color = c.dim, size = 12)
             DocoText("( ) " + stringResource(R.string.battery_restrict), color = c.dim, size = 12)
         } else if (!free) DocoText(stringResource(R.string.battery_allow), size = 12, lineHeight = 20.sp)
         DocoButton(stringResource(R.string.battery_open), Modifier.fillMaxWidth(), primary = !free) { PowerSettings.openBattery(context) }

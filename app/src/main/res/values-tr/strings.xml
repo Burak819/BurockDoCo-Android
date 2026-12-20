@@ -219,7 +219,8 @@
     <string name="battery_why">Telefon, ekran kapalıyken pil için uygulamayı ya da internetini durdurabiliyor. Burock DoCo için kısıtlamayı kaldırırsan uzun indirmeler yarıda kalmaz.</string>
     <string name="battery_free">✓ şu an kısıtlama yok</string>
     <string name="battery_xiaomi">Xiaomi\'de açılan sayfada:</string>
-    <string name="battery_saver">Pil tasarrufu (önerilen)</string>
+    <string name="battery_saver">Pil tasarrufu (önerilir)</string>
+    <string name="battery_close">10 dakika sonra kapat…</string>
     <string name="battery_no_limit">Kısıtlama yok  ← bunu seç</string>
     <string name="battery_restrict">Arka plan uygulamalarını kısıtla</string>
     <string name="battery_allow">Açılan pencerede \"İzin ver\"i seç.</string>

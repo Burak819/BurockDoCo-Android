@@ -148,7 +148,12 @@ fun DocoApp(model: AppViewModel, download: DownloadModel) {
             page = next
             queueOpen = false
         }
-        LaunchedEffect(Unit) { download.open.collect { open(Page.DOWNLOAD) } }
+        LaunchedEffect(Unit) {
+            download.open.collect {
+                helping = false
+                open(Page.DOWNLOAD)
+            }
+        }
         BackHandler(page != Page.DOWNLOAD) { open(if (page == Page.CUSTOM_THEME) Page.SETTINGS else Page.DOWNLOAD) }
         BackHandler(picking != null) { cancelPicking() }
         BackHandler(queueOpen) { queueOpen = false }

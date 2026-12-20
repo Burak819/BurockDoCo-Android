@@ -221,6 +221,7 @@
     <string name="battery_free">✓ there is no restriction now</string>
     <string name="battery_xiaomi">on the page that opens:</string>
     <string name="battery_saver">Battery saver (recommended)</string>
+    <string name="battery_close">Close apps after 10 minutes…</string>
     <string name="battery_no_limit">No restrictions  ← choose this</string>
     <string name="battery_restrict">Restrict background activity</string>
     <string name="battery_allow">Choose \"Allow\" in the window that opens.</string>
