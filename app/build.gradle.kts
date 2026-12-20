@@ -6,11 +6,21 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+/** Downloads pinned files; a file that is not exactly the pinned one fails the build. */
+abstract class PinnedDownload : DefaultTask() {
+    protected fun download(url: String, sha256: String): ByteArray {
+        val bytes = URI(url).toURL().openStream().use { it.readBytes() }
+        val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        check(actual == sha256) { "SHA-256 mismatch for $url: $actual" }
+        return bytes
+    }
+}
+
 /**
  * Downloads pinned pure-Python wheels, checks their SHA-256 and puts them in assets/wheels.
  * Only gallery-dl is needed: its dependencies come with the Python package.
  */
-abstract class FetchWheels : DefaultTask() {
+abstract class FetchWheels : PinnedDownload() {
     @get:Input
     abstract val wheels: MapProperty<String, String>
 
@@ -23,11 +33,39 @@ abstract class FetchWheels : DefaultTask() {
         dir.deleteRecursively()
         dir.mkdirs()
         wheels.get().forEach { (url, sha256) ->
-            val bytes = URI(url).toURL().openStream().use { it.readBytes() }
-            val actual = MessageDigest.getInstance("SHA-256").digest(bytes)
-                .joinToString("") { "%02x".format(it) }
-            check(actual == sha256) { "SHA-256 mismatch for $url" }
-            dir.resolve(url.substringAfterLast('/')).writeBytes(bytes)
+            dir.resolve(url.substringAfterLast('/')).writeBytes(download(url, sha256))
+        }
+    }
+}
+
+/**
+ * Adds QuickJS-ng: downloads the official programs, checks their SHA-256 and packs them together with the script
+ * that falls back to the older QuickJS. Android only extracts and runs files named lib*.so.
+ */
+abstract class FetchJsEngine : PinnedDownload() {
+    @get:Input
+    abstract val version: Property<String>
+
+    /** Android ABI to "file name in the release, SHA-256". */
+    @get:Input
+    abstract val programs: MapProperty<String, Pair<String, String>>
+
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val script: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun fetch() {
+        val release = "https://github.com/quickjs-ng/quickjs/releases/download/v${version.get()}"
+        programs.get().forEach { (abi, program) ->
+            val dir = outputDir.get().asFile.resolve(abi)
+            dir.mkdirs()
+            dir.resolve("libqjs-ng.so").writeBytes(download("$release/${program.first}", program.second))
+            // The phone's shell cannot read Windows line endings.
+            dir.resolve("libqjs-run.so").writeText(script.get().asFile.readText().replace("\r\n", "\n"))
         }
     }
 }
@@ -40,6 +78,14 @@ val fetchWheels = tasks.register<FetchWheels>("fetchWheels") {
                 "f174599733cb80aa579efc14304850de9b1704f217b220b52bbd34f9d5187655",
         ),
     )
+}
+
+// To update: change the version and both SHA-256 values (GitHub shows them next to each release file).
+val fetchJsEngine = tasks.register<FetchJsEngine>("fetchJsEngine") {
+    version.set("0.18.0")
+    programs.put("arm64-v8a", "qjs-linux-aarch64" to "2c005c7171424a598d31c53c8dc4a0ae2e4958eb6fbb37908c885a307c78187c")
+    programs.put("x86_64", "qjs-linux-x86_64" to "85ded23b9fabe8c1644fc40a8d2bbdd71157affcbd807359c618cc717ee24d7d")
+    script.set(layout.projectDirectory.file("src/main/js-engine/run.sh"))
 }
 
 // The app ships for arm64 phones only. The PC emulator cannot run its arm64 programs, so
@@ -90,6 +136,8 @@ android {
             useLegacyPackaging = true
             // These are zip archives named .so, not libraries.
             keepDebugSymbols += "**/*.zip.so"
+            // Kept byte for byte as checked; the second one is a shell script.
+            keepDebugSymbols += setOf("**/libqjs-ng.so", "**/libqjs-run.so")
         }
     }
 }
@@ -97,6 +145,7 @@ android {
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(fetchWheels, FetchWheels::outputDir)
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(fetchJsEngine, FetchJsEngine::outputDir)
     }
 }
 

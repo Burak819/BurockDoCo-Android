@@ -19,7 +19,11 @@ class Toolbox(private val context: Context) {
     private val ytDlp = File(base, "yt-dlp")
     private val site = File(context.noBackupFilesDir, "site")
     private val home = File(context.noBackupFilesDir, "home").apply { mkdirs() }
-    private val quickJs = File(bin, "libqjs.so")
+    /** Runs QuickJS-ng and falls back to the older QuickJS, see src/main/js-engine/run.sh. */
+    private val jsEngine = File(bin, "libqjs-run.so")
+    private val jsFallback = File(context.cacheDir, "js-engine-fallback.txt")
+    /** Survives app updates and Android's "clear cache". */
+    private val ytDlpCache = File(home, "yt-dlp-cache")
     private val ffmpeg = File(bin, "libffmpeg.so")
     private val ffprobe = File(bin, "libffprobe.so")
     private val python = File(bin, "libpython.so")
@@ -72,11 +76,14 @@ class Toolbox(private val context: Context) {
 
     /** [withJs] false leaves yt-dlp without any JavaScript engine, for the comparison. */
     fun ytDlp(vararg args: String, withJs: Boolean = true, onLine: (String) -> Unit = {}): Result {
-        val js = if (withJs) listOf("--js-runtimes", "quickjs:$quickJs") else listOf("--no-js-runtimes")
-        return run(
-            listOf("$python", "$ytDlp", "--ffmpeg-location", "$ffmpeg", "--cache-dir", "$home/yt-dlp-cache") + js + args,
+        val js = if (withJs) listOf("--js-runtimes", "quickjs:$jsEngine") else listOf("--no-js-runtimes")
+        jsFallback.delete()
+        val result = run(
+            listOf("$python", "$ytDlp", "--ffmpeg-location", "$ffmpeg", "--cache-dir", "$ytDlpCache") + js + args,
             onLine = onLine,
         )
+        if (jsFallback.exists()) AppLog.add("QuickJS-ng çalışmadı, eski QuickJS kullanıldı (${jsFallback.readText().trim()})")
+        return result
     }
 
     /** Cookies go in through stdin, so they never exist as a readable file. */
@@ -138,6 +145,7 @@ class Toolbox(private val context: Context) {
             put("PATH", "${System.getenv("PATH")}:$bin")
             put("HOME", "$home")
             put("TMPDIR", "${context.cacheDir}")
+            put("DOCO_JS_FALLBACK", "$jsFallback")
         }
         val started = builder.start()
         process = started
