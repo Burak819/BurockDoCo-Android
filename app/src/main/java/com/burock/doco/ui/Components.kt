@@ -204,10 +204,13 @@ fun SmallButton(text: String, accent: Boolean = false, onClick: () -> Unit) {
 
 /** Text that acts as a link: "‹ ayarlar", "[kapat]". */
 @Composable
-fun LinkText(text: String, size: Int = 13, onClick: () -> Unit) = Box(
+fun LinkText(text: String, size: Int = 13, muted: Boolean = false, onClick: () -> Unit) = Box(
     Modifier.heightIn(min = TOUCH).widthIn(min = TOUCH).clickable(role = Role.Button, onClick = onClick),
     Alignment.CenterStart,
-) { BasicText(text, style = docoStyle(LocalDocoColors.current.accentText, size).copy(textDecoration = TextDecoration.Underline)) }
+) {
+    val color = LocalDocoColors.current.let { if (muted) it.muted else it.accentText }
+    BasicText(text, style = docoStyle(color, size).copy(textDecoration = TextDecoration.Underline))
+}
 
 /** 40 dp box as in the design, inside a 48 dp touch area. */
 @Composable
@@ -326,7 +329,7 @@ fun OverlayPanel(
             ) { Box(Modifier.size(40.dp, 4.dp).background(c.border2)) }
             Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 0.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
                 DocoText(title, Modifier.weight(1f).semantics { heading() }, weight = FontWeight.ExtraBold)
-                LinkText(stringResource(R.string.picker_close), 12, onClose)
+                LinkText(stringResource(R.string.picker_close), 12, onClick = onClose)
             }
             Column(
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(16.dp, 8.dp, 16.dp, 16.dp),
@@ -427,6 +430,30 @@ fun HexField(value: String, label: String, modifier: Modifier = Modifier, onChan
         ) {
             DocoText("HEX", color = c.dim)
             Box(Modifier.weight(1f)) { field() }
+        }
+    }
+}
+
+/** "> ara": one line of text with a button that empties it. */
+@Composable
+fun SearchField(value: String, label: String, hint: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) {
+    val c = LocalDocoColors.current
+    val focus = LocalFocusManager.current
+    val clear = stringResource(R.string.search_clear)
+    BasicTextField(
+        value, onChange, modifier.semantics { contentDescription = label }, textStyle = docoStyle(c.text, 13), singleLine = true,
+        cursorBrush = SolidColor(c.accentText), keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions { focus.clearFocus() },
+    ) { field ->
+        Row(Modifier.heightIn(min = TOUCH).border(1.dp, c.border2).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            DocoText(">", Modifier.padding(end = 10.dp).clearAndSetSemantics {}, c.accentText)
+            Box(Modifier.weight(1f), Alignment.CenterStart) {
+                if (value.isEmpty()) DocoText(hint, color = c.dim)
+                field()
+            }
+            if (value.isNotEmpty()) Box(
+                Modifier.size(TOUCH).semantics { contentDescription = clear }.clickable(role = Role.Button) { onChange("") }, Alignment.Center,
+            ) { DocoText("×", Modifier.clearAndSetSemantics {}, c.accentText, 16) }
         }
     }
 }

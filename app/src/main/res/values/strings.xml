@@ -99,11 +99,19 @@
     <string name="err_download_failed">The download failed. Check the link and try again.</string>
     <string name="err_convert_failed">The file could not be converted.</string>
     <string name="err_save_failed">Could not save the file.</string>
+    <string name="err_not_media">This is not a video or audio file.</string>
+    <string name="err_file_unreadable">This file could not be read. It may be badly damaged, incomplete or not supported.</string>
+    <string name="err_file_gone">The file could not be opened. It may have been moved or deleted; choose it again.</string>
+    <string name="err_cannot_remux">This file cannot be repaired without converting it. Try \"Make it WhatsApp-ready\".</string>
+    <string name="err_cookies_invalid">This file is not a valid cookies.txt. Choose a file exported in \"Netscape\" format with a browser extension.</string>
+    <string name="err_cookies_no_session">This file has no Instagram or Facebook session. Sign in there in your browser, then export the file again.</string>
     <string name="err_internal">Something unexpected went wrong.</string>
     <string name="err_site">The site</string>
 
     <!-- Downloads: states, numbers and buttons, on screen and in the notification -->
     <string name="state_queued">waiting</string>
+    <string name="state_waiting">waiting for a connection…</string>
+    <string name="state_repairing">repairing</string>
     <string name="state_preparing">preparing…</string>
     <string name="state_downloading">downloading</string>
     <string name="state_converting">converting</string>
@@ -153,6 +161,7 @@
     <string name="youtube_waits">YouTube can take about 10 seconds for this step</string>
     <string name="try_again">try again</string>
     <string name="connect_instagram">connect Instagram</string>
+    <string name="connect_facebook">connect Facebook</string>
     <string name="ytdlp_checking">yt-dlp is being checked</string>
     <string name="ytdlp_current">yt-dlp is up to date</string>
     <string name="ytdlp_old">yt-dlp could not be updated</string>
@@ -237,5 +246,168 @@
     <plurals name="items_failed">
         <item quantity="one">%d item could not be downloaded</item>
         <item quantity="other">%d items could not be downloaded</item>
+    </plurals>
+
+    <!-- Files -->
+    <string name="story_of">%1$s story</string>
+    <string name="repaired_suffix">repaired</string>
+    <plurals name="files_repaired">
+        <item quantity="one">%d file repaired</item>
+        <item quantity="other">%d files repaired</item>
+    </plurals>
+
+    <!-- No internet -->
+    <string name="offline">no internet · downloads start when the connection is back</string>
+    <string name="offline_card">The link cannot be read right now. It goes into the queue with your default settings and starts by itself when the connection is back.</string>
+    <string name="offline_add">ADD TO QUEUE</string>
+    <string name="added_waiting">it starts by itself when the connection is back.</string>
+    <string name="waited_out">starts when you open the app with internet</string>
+
+    <!-- History -->
+    <string name="hist_search">Search the history</string>
+    <string name="hist_search_hint">search</string>
+    <string name="search_clear">Clear the search</string>
+    <string name="hist_all">all</string>
+    <string name="hist_none">no finished downloads yet.</string>
+    <string name="hist_no_match">nothing matches your search.</string>
+    <string name="hist_open">[open]</string>
+    <string name="hist_share">[share]</string>
+    <string name="hist_delete">[delete]</string>
+    <string name="hist_gone">file not found</string>
+    <string name="hist_again">[download again]</string>
+    <string name="hist_forget">[delete entry]</string>
+    <string name="hist_delete_title">delete</string>
+    <string name="hist_delete_ask">What should be deleted?</string>
+    <string name="hist_only_entry">only the entry</string>
+    <string name="hist_entry_and_file">entry and file</string>
+    <string name="hist_entry_deleted">deleted from the history. the file is still there.</string>
+    <string name="hist_file_deleted">the entry and the file were deleted.</string>
+    <string name="hist_file_kept">Android did not let the app delete the file. Delete it in the gallery.</string>
+    <string name="hist_today">today %1$s</string>
+    <string name="hist_yesterday">yesterday</string>
+
+    <!-- Tools -->
+    <string name="tools_title">REPAIR FILES</string>
+    <string name="tools_intro">fix a video that does not play or cannot be sent on WhatsApp</string>
+    <string name="tools_choose">choose files</string>
+    <string name="tools_types">video or audio · MP4, MOV, MKV, WebM, MP3, M4A…</string>
+    <string name="tools_what">what to do?</string>
+    <string name="tools_whatsapp">make it WhatsApp-ready</string>
+    <string name="tools_whatsapp_note">converts to H.264 + AAC if needed (at most 1080p); a file that already fits is only repaired</string>
+    <string name="tools_remux">repair (remux)</string>
+    <string name="tools_remux_note">packs picture and sound into a new file untouched; same quality, takes seconds</string>
+    <string name="tools_place">the result is saved in the same folder with \" (repaired)\" added · the original is not touched</string>
+    <string name="tools_place_same">the result goes to the same folder (%1$s) with \" (repaired)\" added · the original is not touched</string>
+    <string name="tools_place_other">the app cannot save beside this file: the result goes to %1$s with \" (repaired)\" added · the original is not touched</string>
+    <string name="tools_start">START</string>
+    <string name="tools_remove">Remove %1$s</string>
+    <string name="tools_results">repairs</string>
+    <string name="repair_whatsapp">for WhatsApp</string>
+    <string name="repair_remux">remux</string>
+    <string name="repair_label">repair</string>
+    <string name="repaired_done">repaired</string>
+    <string name="repaired_fine">already fine, only repaired</string>
+    <string name="repaired_converted">converted</string>
+
+    <!-- Settings · downloads -->
+    <string name="dl_format">video format</string>
+    <string name="dl_compatible">compatible (H.264)</string>
+    <string name="dl_best">best quality (AV1/VP9)</string>
+    <string name="dl_quality">default quality</string>
+    <string name="dl_place">save folder</string>
+    <string name="dl_clipboard">link in the clipboard</string>
+    <string name="dl_clipboard_on">ask when the app opens</string>
+    <string name="dl_clipboard_off">off</string>
+    <string name="dl_language">YouTube audio</string>
+    <string name="dl_language_original">original</string>
+    <string name="dl_language_turkish">turkish if available</string>
+    <string name="dl_language_hint">YouTube audio language, when a video has several</string>
+    <string name="dl_tiktok">TikTok: original sound</string>
+    <string name="dl_tiktok_hint">with audio, downloads the whole song used in the video</string>
+    <string name="dl_gif">save X GIFs as GIF</string>
+    <string name="dl_gif_hint">GIFs on X are really videos. GIF files can be large.</string>
+    <string name="dl_history">keep history</string>
+    <string name="dl_clear">clear history</string>
+    <string name="dl_clear_hint">files are not deleted</string>
+    <string name="dl_clear_do">[clear]</string>
+    <string name="dl_clear_sure">[are you sure?]</string>
+    <string name="dl_cleared">history cleared. the files are still there.</string>
+
+    <!-- Settings · accounts -->
+    <string name="ac_connected">connected</string>
+    <string name="ac_not_connected">not connected</string>
+    <string name="ac_remove">[remove]</string>
+    <string name="ac_connect">[connect]</string>
+    <string name="ac_again">[connect again]</string>
+    <string name="ac_expired">your session has expired</string>
+    <string name="ac_instagram_for">needed for private accounts and stories</string>
+    <string name="ac_facebook_for">needed for videos in groups</string>
+    <string name="ac_cookies">import cookies.txt</string>
+    <string name="ac_advanced">advanced</string>
+    <string name="ac_choose">[choose file]</string>
+    <string name="ac_imported">imported: %1$s</string>
+    <string name="ac_removed">%1$s was removed from this phone.</string>
+    <string name="ac_note">you sign in on the site\'s own page inside the app · your password is never saved, only the session is kept encrypted on this phone</string>
+
+    <!-- Settings · background -->
+    <string name="bg_battery">battery restriction</string>
+    <string name="bg_battery_off">lifted ✓</string>
+    <string name="bg_autostart">autostart</string>
+    <string name="bg_notifications">notifications</string>
+    <string name="bg_on">on ✓</string>
+    <string name="bg_off">off</string>
+    <string name="bg_restricted">restricted</string>
+    <string name="bg_unknown">unknown</string>
+    <string name="bg_open">[open setting]</string>
+
+    <!-- Settings · update and about -->
+    <string name="up_app">app</string>
+    <string name="up_weekly">weekly</string>
+    <string name="up_do">[update]</string>
+    <string name="up_checking">checking…</string>
+    <string name="up_current">up to date ✓</string>
+    <string name="up_failed">could not be updated</string>
+    <string name="up_players">player cache</string>
+    <string name="up_players_clear">[clear player cache]</string>
+    <string name="up_players_hint">makes YouTube links open faster · empty it if YouTube causes trouble</string>
+    <string name="up_players_cleared">player cache cleared.</string>
+    <string name="about_license">license</string>
+    <string name="about_source">source code</string>
+    <string name="about_source_soon">GitHub · with the first release</string>
+    <string name="about_licenses">[component licenses]</string>
+    <string name="path_licenses">settings/licenses</string>
+    <string name="lic_title">LICENSES</string>
+    <string name="lic_intro">Burock DoCo uses the following open-source software and font.</string>
+    <string name="lic_show">[license text]</string>
+    <string name="lic_hide">[hide text]</string>
+
+    <!-- First start -->
+    <string name="first_step">%1$d/2 · %2$s</string>
+    <string name="first_setup">setup</string>
+    <string name="first_permissions">permissions</string>
+    <string name="first_intro">Download videos, audio and photos from YouTube, Instagram, TikTok, X and Facebook.</string>
+    <string name="first_programs">unpacking Python and ffmpeg</string>
+    <string name="first_js">JavaScript engine</string>
+    <string name="first_ytdlp">updating yt-dlp</string>
+    <string name="first_ytdlp_current">yt-dlp %1$s is up to date</string>
+    <string name="first_ytdlp_failed">yt-dlp could not be updated · going on with the bundled version</string>
+    <string name="first_once">the first start takes a few seconds, then never again.</string>
+    <string name="first_continue">CONTINUE</string>
+    <string name="first_failed">The setup did not finish. Make some room on the phone and try again.</string>
+    <string name="perm_title">PERMISSIONS</string>
+    <string name="perm_notifications">notifications</string>
+    <string name="perm_notifications_why">see the progress of downloads in a notification</string>
+    <string name="perm_battery">battery restriction</string>
+    <string name="perm_battery_why">downloads go on while the screen is off</string>
+    <string name="perm_autostart">autostart</string>
+    <string name="perm_autostart_only">only on Xiaomi</string>
+    <string name="perm_autostart_why">the phone does not close the app in the background</string>
+    <string name="perm_allow">[ allow ]</string>
+    <string name="perm_open">[ open setting ]</string>
+    <string name="perm_start">START</string>
+    <string name="perm_later">you can also give permissions later in Settings › background</string>
+    <plurals name="perm_optional">
+        <item quantity="one">it is optional; without it downloads may stop while the screen is off.</item>
+        <item quantity="other">all are optional; without them downloads may stop while the screen is off.</item>
     </plurals>
 </resources>

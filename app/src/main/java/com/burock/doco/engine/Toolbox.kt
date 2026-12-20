@@ -112,6 +112,9 @@ class Toolbox(private val context: Context) {
         }
     }
 
+    /** True if the script engine for YouTube's players starts here. */
+    fun jsEngineStarts(): Boolean = run(listOf("$jsEngine", "--help"), StopSignal(), timeoutSeconds = 20).output.isNotBlank()
+
     /** True if [file] is a yt-dlp that starts here. */
     fun starts(file: File): Boolean =
         run(listOf("$python", "$ytDlpStart", "--ignore-config", "--version"), StopSignal(), ytDlp = file, timeoutSeconds = 60)
@@ -133,8 +136,10 @@ class Toolbox(private val context: Context) {
     fun ffmpeg(args: List<String>, stop: StopSignal, onLine: (String) -> Unit): Result =
         run(listOf("$ffmpeg") + args, stop, keepOutput = false, onLine = onLine)
 
+    fun ffprobe(args: List<String>, stop: StopSignal): Result = run(listOf("$ffprobe") + args, stop)
+
     fun probe(file: File, stop: StopSignal): Probe {
-        val result = run(listOf("$ffprobe") + PROBE_ARGS + "$file", stop)
+        val result = ffprobe(PROBE_ARGS + "$file", stop)
         if (result.exitCode != 0) throw EngineError(ErrorCode.CONVERT_FAILED, detail = result.errors)
         return parseProbe(result.output)
     }

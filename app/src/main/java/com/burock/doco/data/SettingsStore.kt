@@ -3,11 +3,15 @@ package com.burock.doco.data
 import android.content.Context
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore("settings", ReplaceFileCorruptionHandler { emptyPreferences() })
 
@@ -39,6 +43,31 @@ class SettingsStore(private val context: Context) {
         }
     }
 
+    val downloads: Flow<DownloadSettings> = context.dataStore.data.map { saved ->
+        val default = DownloadSettings()
+        DownloadSettings(
+            best = saved[BEST] ?: default.best,
+            quality = saved[QUALITY] ?: default.quality,
+            clipboard = saved[CLIPBOARD] ?: default.clipboard,
+            turkishAudio = saved[TURKISH_AUDIO] ?: default.turkishAudio,
+            originalSound = saved[ORIGINAL_SOUND] ?: default.originalSound,
+            realGifs = saved[REAL_GIFS] ?: default.realGifs,
+            keepHistory = saved[KEEP_HISTORY] ?: default.keepHistory,
+        )
+    }
+
+    suspend fun saveDownloads(d: DownloadSettings) {
+        context.dataStore.edit {
+            it[BEST] = d.best
+            it[QUALITY] = d.quality
+            it[CLIPBOARD] = d.clipboard
+            it[TURKISH_AUDIO] = d.turkishAudio
+            it[ORIGINAL_SOUND] = d.originalSound
+            it[REAL_GIFS] = d.realGifs
+            it[KEEP_HISTORY] = d.keepHistory
+        }
+    }
+
     private inline fun <reified T : Enum<T>> Preferences.enum(key: Preferences.Key<String>, default: T): T =
         enumValues<T>().find { it.name == this[key] } ?: default
 
@@ -49,5 +78,12 @@ class SettingsStore(private val context: Context) {
         val CUSTOM_BACKGROUND = stringPreferencesKey("custom_background")
         val CUSTOM_ACCENT = stringPreferencesKey("custom_accent")
         val ORIENTATION = stringPreferencesKey("orientation")
+        val BEST = booleanPreferencesKey("best")
+        val QUALITY = intPreferencesKey("quality")
+        val CLIPBOARD = booleanPreferencesKey("clipboard")
+        val TURKISH_AUDIO = booleanPreferencesKey("turkish_audio")
+        val ORIGINAL_SOUND = booleanPreferencesKey("original_sound")
+        val REAL_GIFS = booleanPreferencesKey("real_gifs")
+        val KEEP_HISTORY = booleanPreferencesKey("keep_history")
     }
 }

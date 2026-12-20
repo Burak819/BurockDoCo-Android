@@ -104,10 +104,75 @@ class DownloadQueueTest {
     }
 
     @Test
-    fun historyKeepsTheNewestFirst() {
-        val path = File(temp.root, "history.json")
-        fun entry(n: Long) = HistoryEntry(n, "t$n", "https://x.com/$n", Platform.X, null, listOf(SavedFile("content://$n", MediaKind.PHOTO, "JPG")))
-        History(path).apply { add(entry(1)); add(entry(2)) }
-        assertEquals(listOf(entry(2), entry(1)), History(path).entries.value)
+    fun withoutInternetDownloadsWaitAndRepairsGoOn() {
+        val running = queue.add(request, "running", null)
+        val saving = queue.add(request, "saving", null)
+        val repair = queue.add(Repair("content://a", "a.mp4", RepairMode.REMUX), "a.mp4", null)
+        val queued = queue.add(request, "queued", null)
+        val paused = queue.add(request, "paused", null)
+        queue.update(running.id) { it.copy(state = JobState.DOWNLOADING, percent = 40.0, speed = 5.0, started = true) }
+        queue.update(saving.id) { it.copy(state = JobState.SAVING) }
+        queue.update(paused.id) { it.copy(state = JobState.PAUSED) }
+        assertEquals(listOf(running.id), queue.connectionLost(1000))
+        fun states() = listOf(running, saving, repair, queued, paused).map { queue.get(it.id)!!.state }
+        assertEquals(listOf(JobState.WAITING, JobState.SAVING, JobState.QUEUED, JobState.WAITING, JobState.PAUSED), states())
+        assertEquals(40.0, queue.get(running.id)!!.percent!!, 0.0)
+        assertNull(queue.get(running.id)!!.speed)
+        assertTrue(queue.connectionBack())
+        assertEquals(listOf(JobState.QUEUED, JobState.SAVING, JobState.QUEUED, JobState.QUEUED, JobState.PAUSED), states())
+        assertEquals(false, queue.connectionBack())
+    }
+
+    @Test
+    fun aLongWaitEnds() {
+        val begun = queue.add(request, "begun", null)
+        queue.startNext(emptySet())
+        val fresh = queue.add(request, "fresh", null)
+        queue.connectionLost(1000)
+        queue.giveUpWaiting(1999, 1000)
+        assertEquals(listOf(JobState.WAITING, JobState.WAITING), queue.jobs.value.map { it.state })
+        queue.giveUpWaiting(2000, 1000)
+        assertEquals(JobState.INTERRUPTED to Interruption.NETWORK, queue.get(begun.id)!!.let { it.state to it.interruption })
+        assertTrue(queue.get(fresh.id)!!.let { it.state == JobState.WAITING && it.waitedOut })
+        // Only the one that still waits goes on by itself.
+        queue.connectionBack()
+        assertEquals(listOf(JobState.INTERRUPTED, JobState.QUEUED), queue.jobs.value.map { it.state })
+        assertEquals(false, queue.get(fresh.id)!!.waitedOut)
+    }
+
+    @Test
+    fun waitingOnesSurviveARestart() {
+        val job = queue.add(request, "later", null, JobState.WAITING)
+        val repair = Repair("content://a", "a.mp4", RepairMode.WHATSAPP)
+        val fixed = queue.add(repair, "a.mp4", null)
+        queue.update(fixed.id) { it.copy(state = JobState.DONE, repaired = RepairResult.ALREADY_FINE) }
+        val later = reopened()
+        assertTrue(later.get(job.id)!!.let { it.state == JobState.WAITING && it.waitedOut })
+        assertEquals(repair to RepairResult.ALREADY_FINE, later.get(fixed.id)!!.let { it.work to it.repaired })
+    }
+
+    @Test
+    fun onlyANetworkThatWorkedBeforeCountsAsLost() {
+        val rule = OnlineRule()
+        assertTrue(rule.available())
+        assertTrue(rule.checked(false)) // Android could never confirm it; it may still work.
+        assertTrue(rule.checked(true))
+        assertEquals(false, rule.checked(false))
+        assertTrue(rule.checked(true))
+        assertTrue(rule.available() && rule.checked(false))
+    }
+
+    @Test
+    fun historySearch() {
+        val files = listOf(SavedFile("content://1", MediaKind.VIDEO, "1080p", 5), SavedFile("content://2", MediaKind.PHOTO, "JPG", 7))
+        val entry = HistoryEntry(1, 1000, "Işık Şehri", "NASA", null, request, files)
+        listOf("", " ışık ", "ISIK".replace('S', 'ş'), "şehri", "nasa", "YOUTUBE", "1080").forEach { assertTrue(it, entry.matches(it)) }
+        assertEquals(false, entry.matches("tiktok"))
+        assertEquals(listOf(true, false, true), MediaKind.entries.map(entry::has))
+        assertEquals(12L, entry.size)
+        // What the database keeps as text.
+        val text = HistoryConverters()
+        assertEquals(files, text.textToFiles(text.filesToText(files)))
+        assertEquals(request, text.textToRequest(text.requestToText(request)))
     }
 }

@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import com.burock.doco.R
 import com.burock.doco.data.Appearance
+import com.burock.doco.data.DownloadSettings
 import com.burock.doco.data.Mode
 import com.burock.doco.data.Orientation
 import com.burock.doco.data.ThemeId
@@ -30,6 +31,7 @@ private val THEME_NAMES = listOf(
 fun SettingsPage(
     appearance: Appearance, systemDark: Boolean, layout: Layout,
     update: (Appearance.() -> Appearance) -> Unit, openCustomTheme: () -> Unit,
+    downloads: DownloadSettings, change: (DownloadSettings.() -> DownloadSettings) -> Unit, openLicenses: () -> Unit,
 ) {
     PageTitle(stringResource(R.string.nav_settings), layout.pick(22, 20, 30))
     BoxWithConstraints {
@@ -38,14 +40,10 @@ fun SettingsPage(
         val gap = layout.pick(28, 28, 36).dp
         Column(verticalArrangement = Arrangement.spacedBy(layout.pick(16, 18, 22).dp)) {
             TwoColumns(two, gap, 1f, left = { AppearanceSection(appearance, systemDark, update, openCustomTheme) }) {
-                SectionTitle(stringResource(R.string.set_download))
+                DownloadSection(downloads, change)
             }
-            TwoColumns(two, gap, 1f, left = { SectionTitle(stringResource(R.string.set_accounts)) }) {
-                SectionTitle(stringResource(R.string.set_background))
-            }
-            TwoColumns(two, gap, 1f, left = { SectionTitle(stringResource(R.string.set_update)) }) {
-                SectionTitle(stringResource(R.string.set_about))
-            }
+            TwoColumns(two, gap, 1f, left = { AccountSection() }) { BackgroundSection() }
+            TwoColumns(two, gap, 1f, left = { UpdateSection() }) { AboutSection(openLicenses) }
         }
     }
 }

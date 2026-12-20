@@ -50,6 +50,8 @@ import com.burock.doco.engine.Interruption
 import com.burock.doco.engine.JobState
 import com.burock.doco.engine.Platform
 import com.burock.doco.engine.PowerSettings
+import com.burock.doco.engine.Repair
+import com.burock.doco.engine.RepairMode
 import com.burock.doco.engine.Request
 import com.burock.doco.engine.SavedFile
 import com.burock.doco.engine.formatLeft
@@ -63,19 +65,25 @@ import kotlinx.coroutines.delay
 /** Running ones on top, then waiting, then those the user has to decide about, then finished ones, newest first. */
 fun queueOrder(jobs: List<DownloadJob>): List<DownloadJob> {
     val (done, open) = jobs.partition { it.state == JobState.DONE }
-    return open.sortedBy { if (it.state.isRunning) 0 else if (it.state == JobState.QUEUED) 1 else 2 } + done.sortedByDescending { it.finishedAt }
+    return open.sortedBy { if (it.state.isRunning) 0 else if (it.state.isOpen) 1 else 2 } + done.sortedByDescending { it.finishedAt }
 }
 
 /** Whether the strip has anything to say: open downloads, or ones that finished since the queue was last on screen. */
 fun hasNews(jobs: List<DownloadJob>, seenAt: Long) = jobs.any { it.state != JobState.DONE || it.finishedAt > seenAt }
 
-/** "YouTube · video · 1080p", "YouTube · MP3 320" */
-private fun describe(context: Context, request: Request) = listOfNotNull(
-    request.platform.displayName, context.getString(R.string.kind_video).takeIf { !request.audio && request.quality > 0 }, qualityLabel(context, request),
-).joinToString(" · ")
+/** "YouTube · video · 1080p", "YouTube · MP3 320", "onarım · WhatsApp" */
+private fun describe(context: Context, job: DownloadJob) = when (val work = job.work) {
+    is Request -> listOfNotNull(
+        work.platform.displayName, context.getString(R.string.kind_video).takeIf { !work.audio && work.quality > 0 }, qualityLabel(context, work),
+    )
+    is Repair -> listOf(
+        context.getString(R.string.repair_label),
+        context.getString(if (work.mode == RepairMode.WHATSAPP) R.string.repair_whatsapp else R.string.repair_remux),
+    )
+}.joinToString(" · ")
 
 /** [cells] blocks, filled up to [percent]. */
-private fun bar(percent: Double, cells: Int): String {
+fun bar(percent: Double, cells: Int): String {
     val full = (percent / 100 * cells).toInt().coerceIn(0, cells)
     return "█".repeat(full) + "░".repeat(cells - full)
 }
@@ -99,16 +107,19 @@ fun spinner(): String {
 fun QueueStrip(jobs: List<DownloadJob>, seenAt: Long, modifier: Modifier = Modifier, onOpen: () -> Unit) {
     val c = LocalDocoColors.current
     val context = LocalContext.current
-    val open = jobs.filter { it.state.isRunning || it.state == JobState.QUEUED }
+    val open = jobs.filter { it.state.isOpen }
     val stuck = jobs.filter { it.state.isStopped || it.state == JobState.FAILED }
     val job = open.find { it.percent != null && it.state.isRunning } ?: open.firstOrNull() ?: stuck.firstOrNull()
     val percent = job?.percent?.takeIf { job.state.isRunning }
     val left = if (job == null) {
-        val files = jobs.filter { it.finishedAt > seenAt }.sumOf { it.files.size }
-        "✓ " + pluralStringResource(R.plurals.files_downloaded, files, files)
+        val (repairs, downloads) = jobs.filter { it.finishedAt > seenAt }.partition { it.work is Repair }
+        val files = downloads.sumOf { it.files.size }
+        "✓ " + if (files > 0) pluralStringResource(R.plurals.files_downloaded, files, files)
+        else pluralStringResource(R.plurals.files_repaired, repairs.size, repairs.size)
     } else {
         val count = if (open.isEmpty()) stuck.size else open.size
-        val what = listOfNotNull(job.request.platform.displayName, qualityLabel(context, job.request)).joinToString(" ")
+        val what = job.request?.let { listOfNotNull(it.platform.displayName, qualityLabel(context, it)).joinToString(" ") }
+            ?: stringResource(R.string.repair_label)
         (if (open.isEmpty()) "‖ " else "↓ ") + pluralStringResource(R.plurals.jobs, count, count) + " · " + what
     }
     val right = when {
@@ -121,14 +132,21 @@ fun QueueStrip(jobs: List<DownloadJob>, seenAt: Long, modifier: Modifier = Modif
             .clickable(onClickLabel = stringResource(R.string.queue), role = Role.Button, onClick = onOpen),
     ) {
         Box(Modifier.fillMaxWidth().height(1.dp).background(c.accentText))
-        Row(
-            Modifier.fillMaxWidth().heightIn(min = TOUCH).padding(16.dp, 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
-        ) {
-            BasicText(left, Modifier.weight(1f), docoStyle(c.text, 12), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val status = @Composable {
             DocoText(
                 right, if (percent == null) Modifier else Modifier.clearAndSetSemantics { contentDescription = formatPercent(context, percent) },
                 if (job != null && open.isEmpty()) c.danger else c.accentText, 12,
             )
+        }
+        // With very large text both halves do not fit on one line.
+        if (fontScale() > 1.3f) Column(Modifier.fillMaxWidth().heightIn(min = TOUCH).padding(16.dp, 4.dp), Arrangement.Center) {
+            BasicText(left, Modifier.fillMaxWidth(), docoStyle(c.text, 12), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            status()
+        } else Row(
+            Modifier.fillMaxWidth().heightIn(min = TOUCH).padding(16.dp, 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically,
+        ) {
+            BasicText(left, Modifier.weight(1f), docoStyle(c.text, 12), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            status()
         }
     }
 }
@@ -160,21 +178,25 @@ private fun JobRow(job: DownloadJob, onHelp: () -> Unit) {
     val c = LocalDocoColors.current
     val context = LocalContext.current
     Column(Modifier.fillMaxWidth().padding(vertical = 10.dp), Arrangement.spacedBy(4.dp)) {
-        DocoText(describe(context, job.request), weight = FontWeight.Bold)
+        DocoText(describe(context, job), weight = FontWeight.Bold)
         Title(job.title)
         val state = stringResource(job.state.label)
         val percent = job.percent?.let { formatPercent(context, it) }
         when (job.state) {
             JobState.PREPARING -> {
                 Working(state)
-                if (job.request.platform == Platform.YOUTUBE) DocoText(stringResource(R.string.youtube_waits), color = c.dim, size = 11)
+                if (job.request?.platform == Platform.YOUTUBE) DocoText(stringResource(R.string.youtube_waits), color = c.dim, size = 11)
             }
             JobState.DOWNLOADING -> if (percent == null) Working(state) else Bar(job.percent, percent)
-            JobState.CONVERTING -> if (percent == null) Working(state) else Bar(job.percent, "$percent $state")
+            JobState.CONVERTING, JobState.REPAIRING -> if (percent == null) Working(state) else Bar(job.percent, "$percent $state")
             JobState.SAVING -> Working(state)
             JobState.QUEUED -> Bar(job.percent ?: 0.0, state, c.dim)
+            JobState.WAITING -> {
+                DocoText(listOfNotNull(state, percent).joinToString(" · "), color = c.accentText, size = 12, lineHeight = 18.sp)
+                if (job.waitedOut) DocoText(stringResource(R.string.waited_out), color = c.dim, size = 11, lineHeight = 17.sp)
+            }
             JobState.FAILED ->
-                DocoText((job.error ?: ErrorCode.INTERNAL).message(context, job.request.platform), color = c.danger, size = 12, lineHeight = 18.sp)
+                DocoText((job.error ?: ErrorCode.INTERNAL).message(context, job.request?.platform), color = c.danger, size = 12, lineHeight = 18.sp)
             else -> DocoText(
                 listOfNotNull(state, percent, job.interruption?.let { stringResource(it.label) }).joinToString(" · "),
                 color = if (job.state == JobState.INTERRUPTED) c.danger else c.muted, size = 12, lineHeight = 18.sp,
@@ -185,8 +207,12 @@ private fun JobRow(job: DownloadJob, onHelp: () -> Unit) {
         FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
             if (numbers.isNotEmpty() && job.state.isRunning) DocoText(numbers, color = c.dim, size = 11)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (job.state.isRunning || job.state == JobState.QUEUED) SmallButton(stringResource(R.string.queue_pause)) { Downloads.pause(job.id) }
-                if (job.state.isStopped) SmallButton(stringResource(R.string.queue_resume), accent = true) { Downloads.resume(job.id) }
+                val repair = job.work is Repair
+                // A repair starts over each time, so there is nothing to pause.
+                if (job.state.isOpen && !repair) SmallButton(stringResource(R.string.queue_pause)) { Downloads.pause(job.id) }
+                if (job.state.isStopped) SmallButton(stringResource(if (repair) R.string.try_again else R.string.queue_resume), accent = true) {
+                    Downloads.resume(job.id)
+                }
                 if (job.state == JobState.FAILED) SmallButton(stringResource(R.string.try_again), accent = true) { Downloads.resume(job.id) }
                 if (needsHelp(context, job)) SmallButton(stringResource(R.string.queue_help), onClick = onHelp)
                 SmallButton(stringResource(R.string.queue_cancel)) { Downloads.remove(job.id) }
@@ -231,7 +257,8 @@ private fun DoneRow(job: DownloadJob) {
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f), Arrangement.spacedBy(2.dp)) {
             val what = if (files > 1) pluralStringResource(R.plurals.files, files, files) else job.files.firstOrNull()?.label
-            DocoText(listOfNotNull(job.request.platform.displayName, what).joinToString(" · ") + " ✓", color = c.muted, size = 12)
+            val name = job.request?.platform?.displayName ?: stringResource(R.string.repair_label)
+            DocoText(listOfNotNull(name, what, job.repaired?.let { stringResource(it.label) }).joinToString(" · ") + " ✓", color = c.muted, size = 12)
             Title(job.title)
             if (job.failedItems > 0)
                 DocoText(pluralStringResource(R.plurals.items_failed, job.failedItems, job.failedItems), color = c.danger, size = 11)
@@ -269,13 +296,7 @@ fun BatteryHelp(centered: Boolean, onClose: () -> Unit) {
     OverlayPanel(stringResource(R.string.battery_title), if (centered) Place.CENTER else Place.BOTTOM, onClose) { _, _ ->
         DocoText(stringResource(R.string.battery_why), color = c.muted, size = 12, lineHeight = 20.sp)
         if (free) DocoText(stringResource(R.string.battery_free), color = c.success, size = 12, lineHeight = 20.sp)
-        if (PowerSettings.isXiaomi) Column(Modifier.fillMaxWidth().border(1.dp, c.border2).padding(14.dp, 12.dp), Arrangement.spacedBy(6.dp)) {
-            DocoText(stringResource(R.string.battery_xiaomi), color = c.dim, size = 11)
-            DocoText("(•) " + stringResource(R.string.battery_no_limit), color = c.accentText, size = 12, weight = FontWeight.Bold)
-            DocoText("( ) " + stringResource(R.string.battery_saver), color = c.dim, size = 12)
-            DocoText("( ) " + stringResource(R.string.battery_close), color = c.dim, size = 12)
-            DocoText("( ) " + stringResource(R.string.battery_restrict), color = c.dim, size = 12)
-        } else if (!free) DocoText(stringResource(R.string.battery_allow), size = 12, lineHeight = 20.sp)
+        if (PowerSettings.isXiaomi) BatteryPicture() else if (!free) DocoText(stringResource(R.string.battery_allow), size = 12, lineHeight = 20.sp)
         DocoButton(stringResource(R.string.battery_open), Modifier.fillMaxWidth(), primary = !free) { PowerSettings.openBattery(context) }
     }
 }

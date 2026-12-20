@@ -7,6 +7,8 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.burock.doco.data.ClipboardLinks
+import com.burock.doco.data.DownloadSettings
+import com.burock.doco.data.SettingsStore
 import com.burock.doco.engine.AppLog
 import com.burock.doco.engine.Downloads
 import com.burock.doco.engine.EngineError
@@ -14,6 +16,7 @@ import com.burock.doco.engine.ErrorCode
 import com.burock.doco.engine.Link
 import com.burock.doco.engine.Platform
 import com.burock.doco.engine.Post
+import com.burock.doco.engine.PowerSettings
 import com.burock.doco.engine.Request
 import com.burock.doco.engine.StopSignal
 import com.burock.doco.engine.Stopped
@@ -24,8 +27,10 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlin.concurrent.thread
 
 /** What the download screen shows under the link box. */
@@ -33,6 +38,9 @@ sealed interface Reading {
     data object Nothing : Reading
 
     data class Busy(val platform: Platform) : Reading
+
+    /** Without internet nothing can be read; the link can still go into the queue. */
+    data class Offline(val link: Link) : Reading
 
     data class Failed(val code: ErrorCode, val platform: Platform?) : Reading
 
@@ -43,8 +51,12 @@ sealed interface Reading {
 
 class DownloadModel(app: Application, private val saved: SavedStateHandle) : AndroidViewModel(app) {
     private val clipboard = ClipboardLinks(app)
+    private val store = SettingsStore(app)
+    private val settingsState = MutableStateFlow(runBlocking { store.downloads.first() })
+    val settings: StateFlow<DownloadSettings> = settingsState
+
     private val readingState = MutableStateFlow<Reading>(Reading.Nothing)
-    private val optionsState = MutableStateFlow(Options())
+    private val optionsState = MutableStateFlow(defaults())
     private val addedState = MutableStateFlow<Request?>(null)
     private val addedTitleState = MutableStateFlow("")
     private val offerState = MutableStateFlow<String?>(null)
@@ -72,6 +84,21 @@ class DownloadModel(app: Application, private val saved: SavedStateHandle) : And
 
     init {
         if (link.value.isNotEmpty()) read(link.value, 0)
+        viewModelScope.launch {
+            Downloads.online.collect { online ->
+                val now = readingState.value
+                if (online && now is Reading.Offline || !online && now is Reading.Busy) readAgain()
+            }
+        }
+    }
+
+    private fun defaults() = settingsState.value.let { Options(tier = it.quality, best = it.best) }
+
+    fun change(change: DownloadSettings.() -> DownloadSettings) {
+        val new = settingsState.value.change()
+        settingsState.value = new
+        viewModelScope.launch { store.saveDownloads(new) }
+        lookAtClipboard()
     }
 
     /** Waits a moment while the user types; a complete link starts at once. */
@@ -108,7 +135,8 @@ class DownloadModel(app: Application, private val saved: SavedStateHandle) : And
 
     /** The app came to the front. While a link is open only one that was copied after it is of interest. */
     fun lookAtClipboard() {
-        offerState.value = clipboard.newLink(if (link.value.isBlank()) 0 else linkSince)?.takeIf { it != link.value }
+        offerState.value = if (!settingsState.value.clipboard) null
+        else clipboard.newLink(if (link.value.isBlank()) 0 else linkSince)?.takeIf { it != link.value }
     }
 
     fun answerOffer(use: Boolean) {
@@ -119,19 +147,35 @@ class DownloadModel(app: Application, private val saved: SavedStateHandle) : And
     }
 
     fun choose(change: Options.() -> Options) {
-        val ready = readingState.value as? Reading.Ready ?: return
-        optionsState.value = optionsState.value.change().fittedTo(ready.info)
+        val new = optionsState.value.change()
+        optionsState.value = (readingState.value as? Reading.Ready)?.let { new.fittedTo(it.info) } ?: new
     }
 
     fun download() {
         val ready = readingState.value as? Reading.Ready ?: return
-        val request = optionsState.value.toRequest(ready.info, ready.link.url)
+        val request = withSettings(optionsState.value.toRequest(ready.info, ready.link.url))
         if (request.items?.isEmpty() == true) return
         Downloads.enqueue(request, ready.post, ready.at)
+        added(request, ready.info.title)
+    }
+
+    /** Puts a link nobody could read into the queue, where it waits for the internet. */
+    fun downloadLater() {
+        val link = (readingState.value as? Reading.Offline)?.link ?: return
+        val request = withSettings(optionsState.value.toRequest(link))
+        Downloads.enqueue(request)
+        added(request, link.url.substringAfter("://").removePrefix("www."))
+    }
+
+    private fun withSettings(request: Request) = settingsState.value.let {
+        request.copy(turkishAudio = it.turkishAudio, originalSound = it.originalSound, realGifs = it.realGifs)
+    }
+
+    private fun added(request: Request, title: String) {
         saved[LINK] = ""
         lookAtClipboard()
         readingState.value = Reading.Nothing
-        addedTitleState.value = ready.info.title
+        addedTitleState.value = title
         addedState.value = request
     }
 
@@ -151,6 +195,11 @@ class DownloadModel(app: Application, private val saved: SavedStateHandle) : And
                 readingState.value = Reading.Failed(e.code, null)
                 return@launch
             }
+            if (!Downloads.online.value) {
+                optionsState.value = defaults()
+                readingState.value = Reading.Offline(found)
+                return@launch
+            }
             readingState.value = Reading.Busy(found.platform)
             // Not bound to this scope: reading blocks, and the signal ends it.
             launch(Dispatchers.IO) {
@@ -161,14 +210,14 @@ class DownloadModel(app: Application, private val saved: SavedStateHandle) : And
                     return@launch
                 } catch (e: EngineError) {
                     AppLog.add("Reading a ${found.platform} link: $e")
-                    Reading.Failed(e.code, found.platform)
+                    if (e.code == ErrorCode.NETWORK && !Downloads.online.value) Reading.Offline(found) else Reading.Failed(e.code, found.platform)
                 } catch (e: Exception) {
                     AppLog.add("Reading a ${found.platform} link: ${e.stackTraceToString()}")
                     Reading.Failed(ErrorCode.INTERNAL, found.platform)
                 }
                 launch(Dispatchers.Main) {
                     if (stop !== mine) return@launch
-                    if (result is Reading.Ready) optionsState.value = Options().fittedTo(result.info)
+                    optionsState.value = defaults().let { if (result is Reading.Ready) it.fittedTo(result.info) else it }
                     readingState.value = result
                 }
             }
@@ -180,13 +229,17 @@ class DownloadModel(app: Application, private val saved: SavedStateHandle) : And
         thread { last.stop() }
     }
 
-    /** True once: Android asks the user, and remembers a "no" itself. */
+    /** True once, and only if they are not allowed yet: Android asks the user, and remembers a "no" itself. */
     fun askForNotifications(): Boolean {
-        val prefs = getApplication<Application>().getSharedPreferences("ui", Context.MODE_PRIVATE)
+        if (PowerSettings.showsNotifications(getApplication())) return false
         if (prefs.getBoolean("asked_notifications", false)) return false
-        prefs.edit { putBoolean("asked_notifications", true) }
+        notificationsAsked()
         return true
     }
+
+    private val prefs get() = getApplication<Application>().getSharedPreferences("ui", Context.MODE_PRIVATE)
+
+    fun notificationsAsked() = prefs.edit { putBoolean("asked_notifications", true) }
 
     // ------------------------------------------------------------------ the queue panel
 

@@ -1,33 +1,31 @@
 package com.burock.doco.engine
 
-import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.Callable
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
 
 /** Reads a link: asks yt-dlp and (for posts) gallery-dl at the same time and combines what they found. */
-class Extractor(private val tools: Toolbox, private val vault: CookieVault) {
+class Extractor(private val tools: Toolbox, private val vault: CookieVault, private val storyTitle: (user: String) -> String) {
     /** Blocks; throws [EngineError] or [Stopped]. */
     fun read(link: Link, stop: StopSignal): Post {
         val session = session(link.platform)
         try {
             return read(link, session, stop)
         } catch (e: EngineError) {
+            if (e.code != ErrorCode.SESSION_EXPIRED) throw e
             // A dead internet connection looks different; here the site answered that nobody is signed in.
-            if (e.code != ErrorCode.SESSION_EXPIRED || link.platform != Platform.INSTAGRAM || instagramRejects()) throw e
+            if (AccountCheck(vault).ask(link.platform).signedOut) {
+                vault.update(link.platform) { copy(expired = true) }
+                throw e
+            }
             val story = "/stories/" in link.url.lowercase()
             throw EngineError(if (story) ErrorCode.WITHHELD_STORY else ErrorCode.WITHHELD_POST, link.platform, e.detail)
         }
     }
 
     /** The saved cookies of the link's account as a cookie file, or null. */
-    fun session(platform: Platform): String? {
-        if (platform != Platform.INSTAGRAM) return null
-        val cookies = vault.load() ?: return null
-        return netscapeCookies(cookies, System.currentTimeMillis() / 1000 + 365 * 24 * 3600)
-    }
+    fun session(platform: Platform): String? = if (platform.hasAccount) vault.load(platform)?.cookies else null
 
     private fun read(link: Link, session: String?, stop: StopSignal): Post {
         val platform = link.platform
@@ -55,7 +53,9 @@ class Extractor(private val tools: Toolbox, private val vault: CookieVault) {
         val post = buildPost(link.url, platform, answer?.result, galleryPost, answer?.outcome?.used.orEmpty())
         // The answers repeat the session's cookies, which must not reach the disk with them.
         if (session != null) post.entries.forEach { (it.source as? Source.YtDlp)?.entry?.raw?.let(::removeCookies) }
-        return post
+        // Stories have no title; yt-dlp calls them all "video".
+        val user = post.info.storyOf ?: return post
+        return Post(post.info.copy(title = storyTitle(user), channel = user), post.entries, post.audio, post.players)
     }
 
     private class YtDlpAnswer(val result: YtDlpResult, val outcome: PlayerCache.Outcome) {
@@ -77,43 +77,7 @@ class Extractor(private val tools: Toolbox, private val vault: CookieVault) {
         val post = parseGallery(result.output)
         return post to if (post == null) galleryErrors(result.output, result.errors) else ""
     }
-
-    /**
-     * True only if Instagram clearly says that nobody is signed in: the "edit profile" data is for signed-in users,
-     * everybody else is sent to the login page. No internet or an unknown answer is no proof.
-     */
-    private fun instagramRejects(): Boolean {
-        val cookies = vault.load() ?: return true
-        return runCatching {
-            val connection = URL("https://www.instagram.com/api/v1/accounts/edit/web_form_data/").openConnection() as HttpURLConnection
-            try {
-                connection.instanceFollowRedirects = false
-                connection.connectTimeout = 8_000
-                connection.readTimeout = 8_000
-                connection.setRequestProperty("Cookie", cookies.entries.joinToString("; ") { "${it.key}=${it.value}" })
-                // The public id of instagram.com's own web page.
-                connection.setRequestProperty("X-IG-App-ID", "936619743392459")
-                connection.setRequestProperty("X-Requested-With", "XMLHttpRequest")
-                connection.setRequestProperty("User-Agent", BROWSER)
-                val status = connection.responseCode
-                AppLog.add("Instagram session check: HTTP $status")
-                val body = if (status in 400..499) connection.errorStream?.use { it.readBytes().decodeToString() }.orEmpty() else ""
-                signedOut(status, connection.getHeaderField("Location"), connection.headerFields["Set-Cookie"].orEmpty(), body)
-            } finally {
-                connection.disconnect()
-            }
-        }.getOrDefault(false)
-    }
-
-    private companion object {
-        const val BROWSER = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36"
-    }
 }
-
-internal fun signedOut(status: Int, location: String?, newCookies: List<String>, body: String) =
-    newCookies.any { "sessionid=deleted" in it.lowercase() } ||
-        status in 300..399 && "/accounts/login" in location.orEmpty() ||
-        status in 400..499 && "login_required" in body
 
 /** Takes every "cookies" entry and Cookie header out of yt-dlp's answer, at any depth. */
 internal fun removeCookies(json: Any?) {

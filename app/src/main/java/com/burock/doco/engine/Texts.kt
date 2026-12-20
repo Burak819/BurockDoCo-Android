@@ -11,8 +11,10 @@ import java.util.Locale
 val JobState.label
     get() = when (this) {
         JobState.QUEUED -> R.string.state_queued
+        JobState.WAITING -> R.string.state_waiting
         JobState.PREPARING -> R.string.state_preparing
         JobState.DOWNLOADING -> R.string.state_downloading
+        JobState.REPAIRING -> R.string.state_repairing
         JobState.CONVERTING -> R.string.state_converting
         JobState.SAVING -> R.string.state_saving
         JobState.PAUSED -> R.string.state_paused
@@ -29,6 +31,14 @@ val Interruption.label
         Interruption.REBOOT -> R.string.why_reboot
         Interruption.CLOSED -> R.string.why_closed
         Interruption.NETWORK -> R.string.why_network
+    }
+
+@get:StringRes
+val RepairResult.label
+    get() = when (this) {
+        RepairResult.REPAIRED -> R.string.repaired_done
+        RepairResult.ALREADY_FINE -> R.string.repaired_fine
+        RepairResult.CONVERTED -> R.string.repaired_converted
     }
 
 private val Context.locale: Locale get() = resources.configuration.locales[0]

@@ -39,6 +39,8 @@ data class MediaInfo(
     /** The post has a sound of its own (TikTok photo slideshow). */
     val postAudio: Boolean = false,
     val isGif: Boolean = false,
+    /** The link is an Instagram story of this user. */
+    val storyOf: String? = null,
 )
 
 // ------------------------------------------------------------------ yt-dlp
@@ -63,18 +65,19 @@ data class ChosenSubtitle(val key: String, val language: String, val auto: Boole
 /** One video as yt-dlp read it. [raw] goes back to yt-dlp for the download. */
 class Entry(
     val title: String, val channel: String?, val duration: Double?, val thumbnail: String?, val date: String?,
-    val webUrl: String?, val formats: List<Format>, val subtitles: Subtitles, val isGif: Boolean, val raw: JSONObject,
+    val webUrl: String?, val formats: List<Format>,
+    /** The sound a TikTok video uses, often the whole song. */
+    val music: Format?,
+    val subtitles: Subtitles, val isGif: Boolean, val raw: JSONObject,
 )
 
 fun parseEntry(json: JSONObject, platform: Platform): Entry {
     if (json.opt("is_live") == true || json.text("live_status") in setOf("is_live", "is_upcoming")) throw EngineError(ErrorCode.LIVE)
     val listed = json.list("formats").filterIsInstance<JSONObject>().map(Format::parse)
     // Some sites return a single format at top level.
-    val formats = listed.ifEmpty { listOf(Format.parse(json)) }.filter {
-        it.id.isNotEmpty() && it.ext != "mhtml" && // storyboards
-            // TikTok: the post's sound (often the whole song) and the watermarked copy.
-            !(platform == Platform.TIKTOK && (it.id == "audio" || it.id == "download"))
-    }
+    val all = listed.ifEmpty { listOf(Format.parse(json)) }.filter { it.id.isNotEmpty() && it.ext != "mhtml" } // storyboards
+    // TikTok: "audio" is the video's song, "download" the watermarked copy.
+    val formats = if (platform == Platform.TIKTOK) all.filter { it.id != "audio" && it.id != "download" } else all
     fun keys(field: String, skipTranslated: Boolean) = json.child(field)?.let { all ->
         all.keys().asSequence().filter { key ->
             val tracks = all.list(key).filterIsInstance<JSONObject>()
@@ -85,7 +88,7 @@ fun parseEntry(json: JSONObject, platform: Platform): Entry {
         title = json.text("title") ?: json.text("fulltitle") ?: "video",
         channel = json.text("channel") ?: json.text("uploader") ?: json.text("uploader_id"),
         duration = json.number("duration"), thumbnail = json.text("thumbnail"), date = json.text("upload_date"),
-        webUrl = json.text("webpage_url"), formats = formats,
+        webUrl = json.text("webpage_url"), formats = formats, music = (all - formats.toSet()).find { it.id == "audio" },
         subtitles = Subtitles(keys("subtitles", false), keys("automatic_captions", true)),
         isGif = platform == Platform.X && formats.isNotEmpty() && formats.all { it.isXGif }, raw = json,
     )
@@ -175,6 +178,12 @@ fun galleryErrors(output: String, err: String): String {
 
 // ------------------------------------------------------------------ the post
 
+/** Whose story an Instagram link is; [channel] tells it for highlights, whose links have no name. Null for other links. */
+internal fun storyOwner(url: String, channel: String?): String? {
+    val (name) = Regex("""/stories/([^/?#]+)""").find(url)?.destructured ?: return null
+    return if (name == "highlights") channel ?: "instagram" else name
+}
+
 sealed interface Source {
     /** A video yt-dlp can read (qualities, codecs, subtitles). */
     class YtDlp(val entry: Entry) : Source
@@ -240,7 +249,7 @@ fun buildPost(url: String, platform: Platform, yt: YtDlpResult?, gallery: Galler
         date = first?.date ?: gallery?.date,
         compatible = qualities(false), best = qualities(true),
         hasAudio = audio != null || entries.any { e ->
-            e.isVideo && !e.isGif && (e.source as? Source.YtDlp)?.entry?.formats?.any { it.hasAudio } ?: true
+            e.isVideo && !e.isGif && (e.source as? Source.YtDlp)?.entry?.let { entry -> entry.music != null || entry.formats.any { it.hasAudio } } ?: true
         },
         hasVideo = entries.any { e -> (e.source as? Source.YtDlp)?.entry?.formats?.any { !it.isAudioOnly } ?: true },
         subtitles = single?.subtitles?.manual.orEmpty().map(::languageBase).distinct(),
@@ -251,6 +260,7 @@ fun buildPost(url: String, platform: Platform, yt: YtDlpResult?, gallery: Galler
         },
         postAudio = audio != null,
         isGif = single != null && entries[0].isGif,
+        storyOf = if (platform == Platform.INSTAGRAM) storyOwner(url, gallery?.channel ?: yt?.channel ?: first?.channel) else null,
     )
     return Post(info, entries, audio, players)
 }

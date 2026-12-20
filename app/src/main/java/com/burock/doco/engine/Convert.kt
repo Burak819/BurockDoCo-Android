@@ -46,7 +46,12 @@ data class Tags(val title: String, val artist: String?, val cover: File? = null)
 /** A subtitle track that can be turned on and off. [language] as ISO 639-2 ("tur"). */
 data class SubtitleTrack(val file: File, val language: String, val title: String)
 
-private val HEAD = listOf("-hide_banner", "-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-nostats")
+internal val HEAD = listOf("-hide_banner", "-nostdin", "-y", "-v", "error", "-progress", "pipe:1", "-nostats")
+
+internal val X264 = listOf("-c:v:0", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt:v:0", "yuv420p", "-profile:v:0", "high")
+
+/** Keeps the aspect ratio: short side 1080, even dimensions. */
+internal const val SCALE_1080 = "scale='if(gt(iw,ih),-2,1080)':'if(gt(iw,ih),1080,-2)'"
 
 /** "tr" → "tur" (MP4 only takes three-letter codes). */
 fun iso639(language: String): String? = mapOf(
@@ -79,9 +84,8 @@ fun videoArgs(
     add("-dn")
 
     if (compatible && !probe.videoFits) {
-        addAll(listOf("-c:v:0", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt:v:0", "yuv420p", "-profile:v:0", "high"))
-        // Keeps the aspect ratio: short side 1080, even dimensions.
-        if (probe.tooLarge) addAll(listOf("-filter:v:0", "scale='if(gt(iw,ih),-2,1080)':'if(gt(iw,ih),1080,-2)'"))
+        addAll(X264)
+        if (probe.tooLarge) addAll(listOf("-filter:v:0", SCALE_1080))
     } else {
         addAll(listOf("-c:v:0", "copy"))
         if (container == Container.MP4 && probe.videoCodec == "hevc") addAll(listOf("-tag:v:0", "hvc1"))
@@ -110,6 +114,13 @@ fun videoArgs(
     if (container == Container.MP4) addAll(listOf("-movflags", "+faststart", "-f", "mp4")) else addAll(listOf("-f", "webm"))
     add(output.path)
 }
+
+/** An X GIF, which is a video, as a real GIF with colors picked from the clip. */
+fun gifArgs(input: File, output: File): List<String> = HEAD + listOf(
+    "-i", input.path, "-filter_complex",
+    "[0:v]split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle",
+    "-an", "-loop", "0", "-f", "gif", output.path,
+)
 
 enum class CoverStyle {
     PICTURE,

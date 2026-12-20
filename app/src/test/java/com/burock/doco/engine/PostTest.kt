@@ -75,6 +75,7 @@ class PostTest {
         assertEquals("h264_720p", planVideo(entry.formats, 1080, platform = Platform.TIKTOK).selector)
         assertEquals(listOf(720), tiersOf(entry.formats, Platform.TIKTOK))
         assertEquals("h264_720p", planAudio(entry.formats).part.id)
+        assertEquals("audio", planAudio(entry.formats, music = entry.music).part.id)
     }
 
     /** Facebook often gives one file and nothing about what is in it. */

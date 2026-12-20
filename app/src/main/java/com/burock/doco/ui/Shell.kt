@@ -1,5 +1,6 @@
 package com.burock.doco.ui
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -27,6 +29,9 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -37,12 +42,14 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -51,6 +58,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.window.core.layout.WindowSizeClass
@@ -61,7 +69,9 @@ import androidx.window.core.layout.computeWindowSizeClass
 import com.burock.doco.R
 import com.burock.doco.engine.DownloadJob
 import com.burock.doco.engine.Downloads
+import com.burock.doco.engine.HistoryEntry
 import com.burock.doco.engine.JobState
+import kotlinx.coroutines.launch
 
 // ------------------------------------------------------------------ the three layouts
 
@@ -104,6 +114,10 @@ enum class Page(@StringRes val path: Int) {
     TOOLS(R.string.path_tools),
     SETTINGS(R.string.path_settings),
     CUSTOM_THEME(R.string.path_custom_theme),
+    LICENSES(R.string.path_licenses);
+
+    /** Opened from the settings; "back" leads there. */
+    val belowSettings get() = this == CUSTOM_THEME || this == LICENSES
 }
 
 enum class Tab(@StringRes val label: Int, val page: Page) {
@@ -113,12 +127,12 @@ enum class Tab(@StringRes val label: Int, val page: Page) {
     SETTINGS(R.string.nav_settings, Page.SETTINGS),
 }
 
-private val Page.tab get() = if (this == Page.CUSTOM_THEME) Tab.SETTINGS else Tab.entries.first { it.page == this }
+private val Page.tab get() = if (belowSettings) Tab.SETTINGS else Tab.entries.first { it.page == this }
 
 // ------------------------------------------------------------------ the app
 
 @Composable
-fun DocoApp(model: AppViewModel, download: DownloadModel) {
+fun DocoApp(model: AppViewModel, download: DownloadModel, tools: ToolsModel) {
     val appearance by model.appearance.collectAsState()
     val systemDark = isSystemInDarkTheme()
     val active = appearance.activeTheme(systemDark)
@@ -127,13 +141,19 @@ fun DocoApp(model: AppViewModel, download: DownloadModel) {
         LaunchedEffect(accent) { Downloads.setNotificationColor(accent) }
         val window = LocalWindowInfo.current.containerDpSize
         val layout = layoutFor(window.width.value, window.height.value)
+        val first by FirstStart.needed.collectAsState()
+        if (first) return@DocoTheme FirstStartPages(layout, download)
         var page by rememberSaveable { mutableStateOf(Page.DOWNLOAD) }
+        var deleting by rememberSaveable { mutableStateOf<Long?>(null) }
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
         var picking by rememberSaveable { mutableStateOf<ColorRole?>(null) }
         var queueOpen by rememberSaveable { mutableStateOf(false) }
         var helping by rememberSaveable { mutableStateOf(false) }
         val jobs by Downloads.queue.jobs.collectAsState()
         val seenAt by download.queueSeenAt.collectAsState()
         val link by download.link.collectAsState()
+        val downloadSettings by download.settings.collectAsState()
         val pages = rememberSaveableStateHolder()
 
         fun cancelPicking() {
@@ -143,8 +163,8 @@ fun DocoApp(model: AppViewModel, download: DownloadModel) {
 
         fun open(next: Page) {
             cancelPicking()
-            // Settings come back where they were left; the custom theme page always opens at its top.
-            if (page == Page.CUSTOM_THEME) pages.removeState(page)
+            // Settings come back where they were left; the pages below them always open at their top.
+            if (page.belowSettings) pages.removeState(page)
             page = next
             queueOpen = false
         }
@@ -154,10 +174,26 @@ fun DocoApp(model: AppViewModel, download: DownloadModel) {
                 open(Page.DOWNLOAD)
             }
         }
-        BackHandler(page != Page.DOWNLOAD) { open(if (page == Page.CUSTOM_THEME) Page.SETTINGS else Page.DOWNLOAD) }
+        LaunchedEffect(Unit) {
+            tools.open.collect {
+                helping = false
+                open(Page.TOOLS)
+            }
+        }
+        BackHandler(page != Page.DOWNLOAD) { open(if (page.belowSettings) Page.SETTINGS else Page.DOWNLOAD) }
         BackHandler(picking != null) { cancelPicking() }
         BackHandler(queueOpen) { queueOpen = false }
         BackHandler(helping) { helping = false }
+        BackHandler(deleting != null) { deleting = null }
+
+        fun delete(entry: HistoryEntry, withFiles: Boolean) {
+            deleting = null
+            scope.launch {
+                val done = Downloads.forget(entry, withFiles)
+                val text = if (!done) R.string.hist_file_kept else if (withFiles) R.string.hist_file_deleted else R.string.hist_entry_deleted
+                Toast.makeText(context, text, Toast.LENGTH_LONG).show()
+            }
+        }
 
         // Beside the page where there is room for both; next to the choices for a link there is none on a phone.
         val aside = page == Page.DOWNLOAD && when (layout) {
@@ -176,19 +212,26 @@ fun DocoApp(model: AppViewModel, download: DownloadModel) {
             layout, page, ::open, strip,
             aside = if (aside) ({ QueueAside(jobs, layout) { helping = true } }) else null,
         ) {
-            Box(if (picking == null && !queueOpen && !helping) Modifier else Modifier.clearAndSetSemantics {}) {
+            Box(if (picking == null && !queueOpen && !helping && deleting == null) Modifier else Modifier.clearAndSetSemantics {}) {
                 pages.SaveableStateProvider(page) {
-                    PageFrame(
-                        page, layout, withPrompt = page != Page.DOWNLOAD || !compact(layout, link),
-                        footer = if (page == Page.DOWNLOAD) downloadFooter(download, layout) else null,
-                    ) {
-                        when (page) {
-                            Page.DOWNLOAD -> DownloadPage(download, layout)
-                            Page.HISTORY, Page.TOOLS -> PageTitle(stringResource(page.tab.label), layout.pick(22, 20, 30))
-                            Page.SETTINGS -> SettingsPage(appearance, systemDark, layout, model::update) { open(Page.CUSTOM_THEME) }
-                            Page.CUSTOM_THEME -> CustomThemePage(
-                                appearance.custom, layout, back = { open(Page.SETTINGS) }, pick = { picking = it },
-                            ) { custom -> model.update { copy(custom = custom) } }
+                    when (page) {
+                        Page.HISTORY -> HistoryPage(layout) { deleting = it.id }
+                        Page.LICENSES -> LicensesPage(layout) { open(Page.SETTINGS) }
+                        else -> PageFrame(
+                            page, layout, withPrompt = page != Page.DOWNLOAD || !compact(layout, link),
+                            footer = if (page == Page.DOWNLOAD) downloadFooter(download, layout) else null,
+                        ) {
+                            when (page) {
+                                Page.TOOLS -> ToolsPage(tools, layout) { helping = true }
+                                Page.SETTINGS -> SettingsPage(
+                                    appearance, systemDark, layout, model::update, { open(Page.CUSTOM_THEME) },
+                                    downloadSettings, download::change,
+                                ) { open(Page.LICENSES) }
+                                Page.CUSTOM_THEME -> CustomThemePage(
+                                    appearance.custom, layout, back = { open(Page.SETTINGS) }, pick = { picking = it },
+                                ) { custom -> model.update { copy(custom = custom) } }
+                                else -> DownloadPage(download, layout)
+                            }
                         }
                     }
                 }
@@ -200,6 +243,10 @@ fun DocoApp(model: AppViewModel, download: DownloadModel) {
                 if (jobs.isEmpty()) QueueEmpty() else QueueList(jobs) { helping = true }
             }
             if (helping) BatteryHelp(centered) { helping = false }
+            deleting?.let { id ->
+                val entry = Downloads.history.entries.collectAsState().value?.find { it.id == id }
+                if (entry != null) DeletePanel(entry, centered, { deleting = null }) { withFiles -> delete(entry, withFiles) }
+            }
             picking?.let { role ->
                 ColorPicker(
                     role, appearance.custom, centered,
@@ -326,6 +373,19 @@ private fun TabItem(
 private fun Prompt(page: Page, size: Int, withVersion: Boolean = false) = FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
     DocoText("burock@doco:~/${stringResource(page.path)}$", color = LocalDocoColors.current.dim, size = size)
     if (page == Page.DOWNLOAD) YtDlpMark(size, withVersion)
+}
+
+/** A page of any length: only what is in sight is built. [content] starts with the page's title. */
+@Composable
+fun ListFrame(page: Page, layout: Layout, content: LazyListScope.() -> Unit) = Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
+    val sides = layout.pick(16, 18, 40).dp
+    LazyColumn(
+        Modifier.widthIn(max = if (layout == Layout.WIDE) 820.dp + sides * 2 else Dp.Infinity).fillMaxSize(), rememberLazyListState(),
+        PaddingValues(sides, layout.pick(18, 14, 48).dp, sides, layout.pick(18, 14, 28).dp),
+    ) {
+        if (layout != Layout.WIDE) item { Box(Modifier.padding(bottom = layout.pick(16, 12, 20).dp)) { Prompt(page, 11) } }
+        content()
+    }
 }
 
 /** [footer] stays in sight below the scrolling [content]. */

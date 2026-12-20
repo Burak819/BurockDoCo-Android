@@ -11,7 +11,7 @@ import org.junit.Test
 /** Links, file names, progress lines and what may reach the log. */
 class TextTest {
     @After
-    fun reset() = Redactor.setSecrets(emptyList())
+    fun reset() = Platform.entries.forEach { Redactor.setSecrets(it, emptyList()) }
 
     private fun codeOf(link: String) = assertThrows(EngineError::class.java) { detectLink(link) }.code
 
@@ -92,7 +92,7 @@ class TextTest {
     fun requestSurvivesTheQueueFile() {
         val request = Request(
             "https://youtu.be/a", Platform.YOUTUBE, audio = true, quality = 320, audioFormat = AudioFormat.OGG, best = true,
-            removeAudio = true, subtitles = SubtitleChoice.TR_ELSE_EN, items = listOf(1, 3),
+            removeAudio = true, subtitles = SubtitleChoice.TR_ELSE_EN, items = listOf(1, 3), turkishAudio = true, originalSound = true, realGifs = true,
         )
         assertEquals(request, Request.parse(request.toJson()))
         assertEquals(request.copy(items = null), Request.parse(request.copy(items = null).toJson()))
@@ -100,16 +100,20 @@ class TextTest {
 
     @Test
     fun hidesCookieValues() {
-        Redactor.setSecrets(listOf("12345%3AsecretValue", "1"))
-        val out = Redactor.clean("GET x 12345%3AsecretValue; sessionid=abc123; \"csrftoken\": \"zzz999\" 1080p")
-        listOf("secretValue", "abc123", "zzz999").forEach { assertFalse(it in out) }
+        Redactor.setSecrets(Platform.INSTAGRAM, listOf("12345%3AsecretValue", "1"))
+        Redactor.setSecrets(Platform.FACEBOOK, listOf("77:facebookValue"))
+        val out = Redactor.clean("GET x 12345%3AsecretValue 77:facebookValue; sessionid=abc123; c_user=1000555; \"csrftoken\": \"zzz999\" 1080p")
+        listOf("secretValue", "facebookValue", "abc123", "1000555", "zzz999").forEach { assertFalse(it in out) }
         assertTrue("1080p" in out)
     }
 
     @Test
-    fun cookieFileHasOneTabSeparatedLinePerCookie() {
-        val lines = netscapeCookies(mapOf("sessionid" to "a=b", "mid" to "m"), 99).trim().lines().drop(1)
-        assertEquals(listOf(".instagram.com", "TRUE", "/", "TRUE", "99", "sessionid", "a=b"), lines[0].split("\t"))
-        assertEquals(2, lines.size)
+    fun storiesAreNamedAfterTheUserAndTheTime() {
+        assertEquals("kullanici", storyOwner("https://www.instagram.com/stories/kullanici/3512345/", null))
+        assertEquals("nasa", storyOwner("https://www.instagram.com/stories/highlights/179/", "nasa"))
+        assertNull(storyOwner("https://www.instagram.com/p/abc/", "nasa"))
+        val time = java.time.LocalDateTime.of(2026, 12, 20, 18, 42, 59)
+        assertEquals("kullanici hikâye 2026-12-20 18.42", storyFileName("kullanici hikâye", time))
+        assertTrue(storyFileName("ş".repeat(300), time).let { it.endsWith(" 2026-12-20 18.42") && it.toByteArray().size <= 220 })
     }
 }

@@ -2,7 +2,6 @@ package com.burock.doco.ui
 
 import android.Manifest
 import android.app.Activity
-import android.content.Intent
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -74,7 +73,7 @@ import com.burock.doco.R
 import com.burock.doco.engine.AUDIO_BITRATES
 import com.burock.doco.engine.AudioFormat
 import com.burock.doco.engine.Downloads
-import com.burock.doco.engine.InstagramLoginActivity
+import com.burock.doco.engine.LoginActivity
 import com.burock.doco.engine.MediaInfo
 import com.burock.doco.engine.MediaKind
 import com.burock.doco.engine.Platform
@@ -94,6 +93,8 @@ fun DownloadPage(model: DownloadModel, layout: Layout) {
     val reading by model.reading.collectAsState()
     val options by model.options.collectAsState()
     val offer by model.offer.collectAsState()
+    val online by Downloads.online.collectAsState()
+    if (!online) DocoText("> " + stringResource(R.string.offline), color = LocalDocoColors.current.danger, size = 12, lineHeight = 18.sp)
     // A phone on its side has no room for the title next to the choices.
     if (!compact(layout, link)) CursorTitle("BUROCK_DOCO", layout.pick(26, 24, 30))
     LinkRow(model, link, layout)
@@ -102,6 +103,7 @@ fun DownloadPage(model: DownloadModel, layout: Layout) {
     when (val now = reading) {
         is Reading.Nothing -> if (link.isEmpty()) EmptyState(model, offer, layout)
         is Reading.Busy -> BusyCard(now.platform)
+        is Reading.Offline -> OfflineCard(now.link.platform, options, model::choose)
         is Reading.Failed -> FailedCard(now, model)
         is Reading.Ready -> LinkState(now.info, options, layout, model::choose)
     }
@@ -119,6 +121,7 @@ fun downloadFooter(model: DownloadModel, layout: Layout): (@Composable () -> Uni
     val ready = reading as? Reading.Ready
     return when {
         ready != null -> ({ DownloadFooter(ready.info, options, layout, model) })
+        reading is Reading.Offline -> ({ LaterFooter(options, layout, model) })
         // Wide screens have it under the queue.
         link.isEmpty() && layout != Layout.WIDE && lastDownload() != null -> ({ LastDownload(11) })
         else -> null
@@ -126,7 +129,7 @@ fun downloadFooter(model: DownloadModel, layout: Layout): (@Composable () -> Uni
 }
 
 @Composable
-private fun lastDownload() = Downloads.history.entries.collectAsState().value.firstOrNull()
+private fun lastDownload() = Downloads.history.entries.collectAsState().value?.firstOrNull()
 
 /** "son: Does that make the Sky less… ✓" */
 @Composable
@@ -255,10 +258,11 @@ fun fontScale() = LocalDensity.current.fontScale.coerceAtLeast(1f)
 @Composable
 private fun AddedCard(title: String, quality: String?) {
     val c = LocalDocoColors.current
+    val online by Downloads.online.collectAsState()
     val text = buildAnnotatedString {
         append("> ${stringResource(R.string.added)}\n")
         withStyle(SpanStyle(c.text)) { append(listOfNotNull(shortTitle(title), quality).joinToString(" · ")) }
-        append("\n> ${stringResource(R.string.added_note)}")
+        append("\n> " + stringResource(if (online) R.string.added_note else R.string.added_waiting))
     }
     BasicText(text, Modifier.fillMaxWidth().border(1.dp, c.border2).padding(14.dp, 12.dp), docoStyle(c.muted, 12, lineHeight = 20.sp))
 }
@@ -277,7 +281,7 @@ private fun OfferCard(link: String, model: DownloadModel) {
     }
 }
 
-private fun Modifier.dashed(color: Color) = drawBehind {
+fun Modifier.dashed(color: Color) = drawBehind {
     val dash = 4.dp.toPx()
     val line = 1.dp.toPx()
     drawRect(
@@ -301,6 +305,46 @@ private fun BusyCard(platform: Platform) {
     }
 }
 
+/** The link can wait in the queue for the internet; its choices are not known yet, only video or sound. */
+@Composable
+private fun OfflineCard(platform: Platform, options: Options, choose: Change) {
+    val c = LocalDocoColors.current
+    Column(Modifier.fillMaxWidth().border(1.dp, c.border2).padding(14.dp, 12.dp), Arrangement.spacedBy(8.dp)) {
+        DocoText(platform.displayName, weight = FontWeight.Bold)
+        DocoText(stringResource(R.string.offline_card), color = c.muted, size = 12, lineHeight = 20.sp)
+        Choices(listOf(false to stringResource(R.string.kind_video), true to stringResource(R.string.kind_audio)), options.audio) {
+            choose { copy(audio = it) }
+        }
+    }
+}
+
+@Composable
+private fun LaterFooter(options: Options, layout: Layout, model: DownloadModel) {
+    val reading by model.reading.collectAsState()
+    val link = (reading as? Reading.Offline)?.link ?: return
+    val quality = qualityLabel(LocalContext.current, options.toRequest(link))
+    val ask = askingForNotifications(model)
+    Row(Modifier.fillMaxWidth(), Arrangement.End) {
+        DocoButton(
+            "[ ${listOfNotNull(stringResource(R.string.offline_add), quality).joinToString(" · ")} ]",
+            if (layout == Layout.NARROW) Modifier.fillMaxWidth() else Modifier.widthIn(min = 260.dp), primary = true,
+        ) {
+            model.downloadLater()
+            ask()
+        }
+    }
+}
+
+/** For the first download: without the permission there is no progress in the notifications. */
+@Composable
+private fun askingForNotifications(model: DownloadModel): () -> Unit {
+    val permission = rememberLauncherForActivityResult(RequestPermission()) {}
+    return {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && model.askForNotifications())
+            permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+}
+
 @Composable
 private fun FailedCard(failed: Reading.Failed, model: DownloadModel) {
     val c = LocalDocoColors.current
@@ -310,9 +354,9 @@ private fun FailedCard(failed: Reading.Failed, model: DownloadModel) {
         DocoText(failed.code.message(context, failed.platform), lineHeight = 20.sp)
         // Trying again does not turn other text into a link.
         if (failed.platform != null) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (failed.code.asksForLogin(failed.platform)) SmallButton(stringResource(R.string.connect_instagram), accent = true) {
-                login.launch(Intent(context, InstagramLoginActivity::class.java))
-            }
+            if (failed.code.asksForLogin(failed.platform)) SmallButton(
+                stringResource(if (failed.platform == Platform.FACEBOOK) R.string.connect_facebook else R.string.connect_instagram), accent = true,
+            ) { login.launch(LoginActivity.intent(context, failed.platform)) }
             SmallButton(stringResource(R.string.try_again), onClick = model::readAgain)
         }
     }
@@ -573,7 +617,7 @@ private fun ItemTile(item: PostItem, on: Boolean, possible: Boolean, modifier: M
 @Composable
 private fun DownloadFooter(info: MediaInfo, options: Options, layout: Layout, model: DownloadModel) {
     val context = LocalContext.current
-    val permission = rememberLauncherForActivityResult(RequestPermission()) {}
+    val ask = askingForNotifications(model)
     val items = options.chosenItems(info)
     val withQuality = options.audio || items == null || info.items.any { it.index in items && it.isVideo }
     val label = listOfNotNull(
@@ -583,11 +627,11 @@ private fun DownloadFooter(info: MediaInfo, options: Options, layout: Layout, mo
     val button = @Composable { modifier: Modifier ->
         DocoButton("[ $label ]", modifier, primary = true, enabled = items == null || items.isNotEmpty()) {
             model.download()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && model.askForNotifications())
-                permission.launch(Manifest.permission.POST_NOTIFICATIONS)
+            ask()
         }
     }
-    val place = saveNote(info, options)
+    val settings by model.settings.collectAsState()
+    val place = saveNote(info, options, settings.realGifs)
     if (layout == Layout.NARROW) Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
         Note(place)
         button(Modifier.fillMaxWidth())
@@ -599,14 +643,14 @@ private fun DownloadFooter(info: MediaInfo, options: Options, layout: Layout, mo
 
 /** "→ Movies/Burock DoCo · biçim: uyumlu = H.264 · ~120 MB" */
 @Composable
-private fun saveNote(info: MediaInfo, options: Options): String {
+private fun saveNote(info: MediaInfo, options: Options, realGifs: Boolean): String {
     val context = LocalContext.current
     val best = options.best || options.mustBeBest(info)
     val quality = (if (best) info.best else info.compatible).find { it.tier == options.tier }?.takeIf { options.takesVideo(info) }
     val chosen = options.chosenItems(info)
     val kinds = if (options.audio) listOf(MediaKind.AUDIO)
-    else info.items.filter { chosen == null || it.index in chosen }.map { if (it.isVideo) MediaKind.VIDEO else MediaKind.PHOTO }
-        .distinct().ifEmpty { listOf(MediaKind.VIDEO) }
+    else info.items.filter { chosen == null || it.index in chosen }.map { if (it.isVideo && !(it.isGif && realGifs)) MediaKind.VIDEO else MediaKind.PHOTO }
+        .distinct().ifEmpty { listOf(if (info.isGif && realGifs) MediaKind.PHOTO else MediaKind.VIDEO) }
     return listOfNotNull(
         "→ " + kinds.joinToString(" + ") { "${it.folder}/$SAVE_FOLDER" },
         stringResource(R.string.compatible_is).takeIf { quality != null && !best },

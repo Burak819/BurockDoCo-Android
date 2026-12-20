@@ -3,6 +3,8 @@ package com.burock.doco.engine
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.io.File
 import java.security.KeyStore
@@ -11,42 +13,86 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Keeps the Instagram session encrypted with a key that never leaves the Android Keystore. */
-class CookieVault(context: Context) {
-    private val file = File(context.noBackupFilesDir, "instagram.bin")
+/** A connected account as the settings show it. */
+data class Account(
+    val username: String? = null,
+    /** From a cookies.txt instead of the login page. */
+    val imported: Boolean = false,
+    /** The site does not accept the session any more. */
+    val expired: Boolean = false,
+)
 
-    fun save(cookies: Map<String, String>) {
-        Redactor.setSecrets(cookies.values)
-        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key()) }
-        file.writeBytes(cipher.iv + cipher.doFinal(JSONObject(cookies).toString().toByteArray()))
+/** [cookies] is the text of a cookies.txt with only this site's cookies. */
+data class Session(val cookies: String, val account: Account) {
+    override fun toString() = "Session($account)"
+}
+
+/** Keeps the sessions of Instagram and Facebook encrypted with keys that never leave the Android Keystore. */
+class CookieVault(context: Context) {
+    private val folder = context.noBackupFilesDir
+    private val state = MutableStateFlow(emptyMap<Platform, Account>())
+
+    /** The connected accounts. */
+    val accounts: StateFlow<Map<Platform, Account>> = state
+
+    /** Reads what is saved; needs a moment, so not on the main thread. */
+    fun open() = Platform.entries.filter { it.hasAccount }.forEach { load(it) }
+
+    @Synchronized
+    fun save(platform: Platform, session: Session) {
+        Redactor.setSecrets(platform, parseCookies(session.cookies).map { it.value })
+        val json = JSONObject().put("cookies", session.cookies).put("username", session.account.username)
+            .put("imported", session.account.imported).put("expired", session.account.expired)
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key(platform)) }
+        val fresh = File(folder, "${file(platform).name}.new")
+        fresh.writeBytes(cipher.iv + cipher.doFinal(json.toString().toByteArray()))
+        check(fresh.renameTo(file(platform))) { "could not save the session" }
+        state.value += platform to session.account
     }
 
     /** Null if nobody is signed in, also when Android has lost the key: then the user has to sign in again. */
-    fun load(): Map<String, String>? {
-        if (!file.exists()) return null
-        return runCatching(::decrypt).onFailure { AppLog.add("The Instagram session cannot be read: ${it.javaClass.name}") }.getOrNull()
+    @Synchronized
+    fun load(platform: Platform): Session? {
+        val session = if (!file(platform).exists()) null
+        else runCatching { decrypt(platform) }.onFailure { AppLog.add("The $platform session cannot be read: ${it.javaClass.name}") }.getOrNull()
+        Redactor.setSecrets(platform, session?.let { parseCookies(it.cookies) }.orEmpty().map { it.value })
+        state.value = if (session == null) state.value - platform else state.value + (platform to session.account)
+        return session
     }
 
-    private fun decrypt(): Map<String, String> {
-        val bytes = file.readBytes()
+    /** Changes what is known about the account, if it is still connected. */
+    @Synchronized
+    fun update(platform: Platform, change: Account.() -> Account) {
+        val old = load(platform) ?: return
+        val new = old.account.change()
+        if (new != old.account) save(platform, old.copy(account = new))
+    }
+
+    @Synchronized
+    fun clear(platform: Platform) {
+        file(platform).delete()
+        KeyStore.getInstance(PROVIDER).apply { load(null) }.deleteEntry(alias(platform))
+        Redactor.setSecrets(platform, emptyList())
+        state.value -= platform
+    }
+
+    private fun decrypt(platform: Platform): Session {
+        val bytes = file(platform).readBytes()
         val cipher = Cipher.getInstance(TRANSFORMATION)
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_SIZE))
-        val json = JSONObject(String(cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE)))
-        return json.keys().asSequence().associateWith { json.getString(it) }
-            .also { Redactor.setSecrets(it.values) }
+        cipher.init(Cipher.DECRYPT_MODE, key(platform), GCMParameterSpec(128, bytes, 0, IV_SIZE))
+        return readSession(String(cipher.doFinal(bytes, IV_SIZE, bytes.size - IV_SIZE)), platform, System.currentTimeMillis() / 1000)
     }
 
-    fun clear() {
-        file.delete()
-        Redactor.setSecrets(emptyList())
-    }
+    private fun file(platform: Platform) = File(folder, "${platform.name.lowercase()}.bin")
 
-    private fun key(): SecretKey {
+    private fun alias(platform: Platform) = "${platform.name.lowercase()}-session"
+
+    private fun key(platform: Platform): SecretKey {
         val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
-        (store.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        (store.getKey(alias(platform), null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).run {
             init(
-                KeyGenParameterSpec.Builder(ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                KeyGenParameterSpec.Builder(alias(platform), KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
                     .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                     .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                     .build(),
@@ -57,13 +103,16 @@ class CookieVault(context: Context) {
 
     private companion object {
         const val PROVIDER = "AndroidKeyStore"
-        const val ALIAS = "instagram-session"
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val IV_SIZE = 12
     }
 }
 
-fun netscapeCookies(cookies: Map<String, String>, expires: Long): String =
-    "# Netscape HTTP Cookie File\n" + cookies.entries.joinToString("") { (name, value) ->
-        ".instagram.com\tTRUE\t/\tTRUE\t$expires\t$name\t$value\n"
-    }
+internal fun readSession(text: String, platform: Platform, now: Long): Session {
+    val json = JSONObject(text)
+    val cookies = json.text("cookies")?.takeIf { it.startsWith("#") }
+        // Versions before 0.2 kept only the names and values of Instagram's cookies.
+        ?: return Session(netscape(json.keys().asSequence().associateWith { json.getString(it) }, platform, now), Account())
+    val expired = json.optBoolean("expired") || !hasSession(parseCookies(cookies), platform, now)
+    return Session(cookies, Account(json.text("username"), json.optBoolean("imported"), expired))
+}

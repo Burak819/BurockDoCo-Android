@@ -1,6 +1,8 @@
 package com.burock.doco.engine
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
 import android.webkit.CookieManager
@@ -11,8 +13,10 @@ import androidx.activity.ComponentActivity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 
-/** The user signs in on Instagram's own page; only the resulting cookies are kept, encrypted. */
-class InstagramLoginActivity : ComponentActivity() {
+/** The user signs in on the site's own page; only the resulting cookies are kept, encrypted. */
+class LoginActivity : ComponentActivity() {
+    private val platform by lazy { Platform.valueOf(intent.getStringExtra(PLATFORM)!!) }
+    private val site by lazy { "https://www.${platform.site}" }
     private var done = false
     private lateinit var web: WebView
 
@@ -34,21 +38,23 @@ class InstagramLoginActivity : ComponentActivity() {
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             WindowInsetsCompat.CONSUMED
         }
-        web.loadUrl("$SITE/accounts/login/")
+        web.loadUrl(site + if (platform == Platform.INSTAGRAM) "/accounts/login/" else "/login/")
     }
 
     private fun takeCookies() {
-        val manager = CookieManager.getInstance()
-        val cookies = manager.getCookie(SITE).orEmpty().split(';')
+        if (done) return
+        val cookies = CookieManager.getInstance().getCookie(site).orEmpty().split(';')
             .map { it.trim().split('=', limit = 2) }
             .filter { it.size == 2 }
             .associate { (name, value) -> name to value }
-        if (done || cookies["sessionid"].isNullOrEmpty()) return
+        val now = System.currentTimeMillis() / 1000
+        val text = netscape(cookies, platform, now)
+        if (!hasSession(parseCookies(text), platform, now)) return
         done = true
-        CookieVault(this).save(cookies)
+        Downloads.connect(platform, text, imported = false)
         web.stopLoading()
-        wipe()
-        AppLog.add("Instagram: signed in, ${cookies.size} cookies kept encrypted")
+        wipeCookies()
+        AppLog.add("$platform: signed in, ${cookies.size} cookies kept encrypted")
         setResult(RESULT_OK)
         finish()
     }
@@ -57,18 +63,29 @@ class InstagramLoginActivity : ComponentActivity() {
         if (isFinishing) web.clearCache(true)
         web.destroy()
         // Once more without the page: until it is gone, it can still write cookies.
-        if (isFinishing) wipe()
+        if (isFinishing) wipeCookies()
         super.onDestroy()
     }
 
-    /** WebView keeps its own copy of the session unencrypted, so nothing of it stays. */
-    private fun wipe() {
-        val manager = CookieManager.getInstance()
-        manager.removeAllCookies { manager.flush() }
-        WebStorage.getInstance().deleteAllData()
-    }
+    companion object {
+        private const val PLATFORM = "platform"
 
-    private companion object {
-        const val SITE = "https://www.instagram.com"
+        fun intent(context: Context, platform: Platform): Intent = Intent(context, LoginActivity::class.java).putExtra(PLATFORM, platform.name)
+
+        /** WebView keeps its own copy of the session unencrypted, so nothing of it stays. */
+        private fun wipeCookies() {
+            val manager = CookieManager.getInstance()
+            manager.removeAllCookies { manager.flush() }
+            WebStorage.getInstance().deleteAllData()
+        }
+
+        /** Everything a login page may have left, for "remove". Main thread only. */
+        fun wipe(context: Context) {
+            wipeCookies()
+            WebView(context).apply {
+                clearCache(true)
+                destroy()
+            }
+        }
     }
 }

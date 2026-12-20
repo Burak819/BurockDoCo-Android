@@ -4,6 +4,7 @@ import android.content.Context
 import com.burock.doco.R
 import com.burock.doco.engine.AudioFormat
 import com.burock.doco.engine.COMPATIBLE_MAX
+import com.burock.doco.engine.Link
 import com.burock.doco.engine.MediaInfo
 import com.burock.doco.engine.PostItem
 import com.burock.doco.engine.Request
@@ -66,6 +67,12 @@ data class Options(
             items = chosen?.takeIf { it.size < info.items.size },
         )
     }
+
+    /** For a link that could not be read: the closest there is will be taken. */
+    fun toRequest(link: Link) = Request(
+        url = link.url, platform = link.platform, audio = audio, quality = if (audio) bitrate else tier,
+        audioFormat = audioFormat, best = !audio && (best || tier > COMPATIBLE_MAX),
+    )
 }
 
 val MediaInfo.isPost get() = items.size > 1

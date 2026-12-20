@@ -98,11 +98,19 @@
     <string name="err_download_failed">İndirme başarısız oldu. Linki kontrol edip tekrar dene.</string>
     <string name="err_convert_failed">Dosya dönüştürülemedi.</string>
     <string name="err_save_failed">Dosya kaydedilemedi.</string>
+    <string name="err_not_media">Bu bir video ya da ses dosyası değil.</string>
+    <string name="err_file_unreadable">Bu dosya okunamadı. Çok bozuk, yarım kalmış ya da desteklenmeyen bir dosya olabilir.</string>
+    <string name="err_file_gone">Dosya açılamadı. Taşınmış ya da silinmiş olabilir; yeniden seç.</string>
+    <string name="err_cannot_remux">Bu dosya dönüştürülmeden onarılamıyor. \"WhatsApp\'a uygun yap\" ile dene.</string>
+    <string name="err_cookies_invalid">Bu dosya geçerli bir cookies.txt değil. Tarayıcı eklentisiyle \"Netscape\" biçiminde dışa aktarılmış dosyayı seç.</string>
+    <string name="err_cookies_no_session">Bu dosyada Instagram ya da Facebook oturumu yok. Tarayıcıda giriş yaptıktan sonra dosyayı yeniden dışa aktar.</string>
     <string name="err_internal">Beklenmeyen bir sorun oluştu.</string>
     <string name="err_site">Site</string>
 
     <!-- Downloads: states, numbers and buttons, on screen and in the notification -->
     <string name="state_queued">sırada</string>
+    <string name="state_waiting">bağlantı bekleniyor…</string>
+    <string name="state_repairing">onarılıyor</string>
     <string name="state_preparing">hazırlanıyor…</string>
     <string name="state_downloading">indiriliyor</string>
     <string name="state_converting">dönüştürülüyor</string>
@@ -152,6 +160,7 @@
     <string name="youtube_waits">YouTube bu adımda 10 sn kadar bekletebilir</string>
     <string name="try_again">tekrar dene</string>
     <string name="connect_instagram">Instagram\'ı bağla</string>
+    <string name="connect_facebook">Facebook\'u bağla</string>
     <string name="ytdlp_checking">yt-dlp denetleniyor</string>
     <string name="ytdlp_current">yt-dlp güncel</string>
     <string name="ytdlp_old">yt-dlp güncellenemedi</string>
@@ -236,5 +245,168 @@
     <plurals name="items_failed">
         <item quantity="one">%d öğe indirilemedi</item>
         <item quantity="other">%d öğe indirilemedi</item>
+    </plurals>
+
+    <!-- Files -->
+    <string name="story_of">%1$s hikâye</string>
+    <string name="repaired_suffix">onarıldı</string>
+    <plurals name="files_repaired">
+        <item quantity="one">%d dosya onarıldı</item>
+        <item quantity="other">%d dosya onarıldı</item>
+    </plurals>
+
+    <!-- No internet -->
+    <string name="offline">internet yok · bağlantı gelince indirmeler başlar</string>
+    <string name="offline_card">Link şu an okunamıyor. Varsayılan ayarlarınla kuyruğa girer, bağlantı gelince kendiliğinden başlar.</string>
+    <string name="offline_add">KUYRUĞA EKLE</string>
+    <string name="added_waiting">bağlantı gelince kendiliğinden başlar.</string>
+    <string name="waited_out">internet varken uygulamayı açınca başlar</string>
+
+    <!-- History -->
+    <string name="hist_search">Geçmişte ara</string>
+    <string name="hist_search_hint">ara</string>
+    <string name="search_clear">Aramayı temizle</string>
+    <string name="hist_all">tümü</string>
+    <string name="hist_none">henüz tamamlanmış indirme yok.</string>
+    <string name="hist_no_match">aramayla eşleşen kayıt yok.</string>
+    <string name="hist_open">[aç]</string>
+    <string name="hist_share">[paylaş]</string>
+    <string name="hist_delete">[sil]</string>
+    <string name="hist_gone">dosya bulunamadı</string>
+    <string name="hist_again">[yeniden indir]</string>
+    <string name="hist_forget">[kaydı sil]</string>
+    <string name="hist_delete_title">sil</string>
+    <string name="hist_delete_ask">Ne silinsin?</string>
+    <string name="hist_only_entry">sadece kayıt</string>
+    <string name="hist_entry_and_file">kayıt ve dosya</string>
+    <string name="hist_entry_deleted">geçmişten silindi. dosya yerinde duruyor.</string>
+    <string name="hist_file_deleted">kayıt ve dosya silindi.</string>
+    <string name="hist_file_kept">Android dosyayı silmeye izin vermedi. Galeriden silebilirsin.</string>
+    <string name="hist_today">bugün %1$s</string>
+    <string name="hist_yesterday">dün</string>
+
+    <!-- Tools -->
+    <string name="tools_title">DOSYA ONAR</string>
+    <string name="tools_intro">açılmayan ya da WhatsApp\'ta gönderilemeyen bir videoyu düzelt</string>
+    <string name="tools_choose">dosya seç</string>
+    <string name="tools_types">video ya da ses · MP4, MOV, MKV, WebM, MP3, M4A…</string>
+    <string name="tools_what">ne yapılsın?</string>
+    <string name="tools_whatsapp">WhatsApp\'a uygun yap</string>
+    <string name="tools_whatsapp_note">gerekirse H.264 + AAC\'ye çevirir (en fazla 1080p); zaten uygunsa sadece onarır</string>
+    <string name="tools_remux">onar (remux)</string>
+    <string name="tools_remux_note">görüntüye ve sese dokunmadan yeniden paketler; kalite aynı kalır, saniyeler sürer</string>
+    <string name="tools_place">sonuç aynı klasöre \" (onarıldı)\" ekiyle kaydedilir · orijinale dokunulmaz</string>
+    <string name="tools_place_same">sonuç aynı klasöre (%1$s) \" (onarıldı)\" ekiyle kaydedilir · orijinale dokunulmaz</string>
+    <string name="tools_place_other">uygulama bu dosyanın yanına kaydedemiyor: sonuç %1$s klasörüne \" (onarıldı)\" ekiyle kaydedilir · orijinale dokunulmaz</string>
+    <string name="tools_start">BAŞLAT</string>
+    <string name="tools_remove">%1$s dosyasını çıkar</string>
+    <string name="tools_results">onarımlar</string>
+    <string name="repair_whatsapp">WhatsApp</string>
+    <string name="repair_remux">remux</string>
+    <string name="repair_label">onarım</string>
+    <string name="repaired_done">onarıldı</string>
+    <string name="repaired_fine">zaten uygundu, sadece onarıldı</string>
+    <string name="repaired_converted">dönüştürüldü</string>
+
+    <!-- Settings · downloads -->
+    <string name="dl_format">video biçimi</string>
+    <string name="dl_compatible">uyumlu (H.264)</string>
+    <string name="dl_best">en iyi kalite (AV1/VP9)</string>
+    <string name="dl_quality">varsayılan kalite</string>
+    <string name="dl_place">kayıt yeri</string>
+    <string name="dl_clipboard">panodaki link</string>
+    <string name="dl_clipboard_on">uygulama açılınca sor</string>
+    <string name="dl_clipboard_off">kapalı</string>
+    <string name="dl_language">YouTube ses dili</string>
+    <string name="dl_language_original">orijinal</string>
+    <string name="dl_language_turkish">türkçe varsa türkçe</string>
+    <string name="dl_language_hint">videoda birden fazla dil varsa</string>
+    <string name="dl_tiktok">TikTok: orijinal ses</string>
+    <string name="dl_tiktok_hint">ses seçiliyken videodaki şarkının tamamını indirir</string>
+    <string name="dl_gif">X GIF\'lerini GIF kaydet</string>
+    <string name="dl_gif_hint">X\'teki GIF\'ler aslında videodur. GIF dosyası büyük olabilir.</string>
+    <string name="dl_history">geçmişi tut</string>
+    <string name="dl_clear">geçmişi temizle</string>
+    <string name="dl_clear_hint">dosyalar silinmez</string>
+    <string name="dl_clear_do">[temizle]</string>
+    <string name="dl_clear_sure">[emin misin?]</string>
+    <string name="dl_cleared">geçmiş temizlendi. dosyalar yerinde duruyor.</string>
+
+    <!-- Settings · accounts -->
+    <string name="ac_connected">bağlı</string>
+    <string name="ac_not_connected">bağlı değil</string>
+    <string name="ac_remove">[kaldır]</string>
+    <string name="ac_connect">[bağla]</string>
+    <string name="ac_again">[tekrar bağla]</string>
+    <string name="ac_expired">oturumun sona ermiş</string>
+    <string name="ac_instagram_for">gizli hesaplar ve hikâyeler için gerekli</string>
+    <string name="ac_facebook_for">gruplardaki videolar için gerekli</string>
+    <string name="ac_cookies">cookies.txt içe aktar</string>
+    <string name="ac_advanced">gelişmiş</string>
+    <string name="ac_choose">[dosya seç]</string>
+    <string name="ac_imported">içe aktarıldı: %1$s</string>
+    <string name="ac_removed">%1$s bu telefondan kaldırıldı.</string>
+    <string name="ac_note">giriş uygulamanın kendi penceresinde yapılır · şifren kaydedilmez, sadece oturum bilgisi bu telefonda şifreli saklanır</string>
+
+    <!-- Settings · background -->
+    <string name="bg_battery">pil kısıtlaması</string>
+    <string name="bg_battery_off">kaldırıldı ✓</string>
+    <string name="bg_autostart">otomatik başlatma</string>
+    <string name="bg_notifications">bildirimler</string>
+    <string name="bg_on">açık ✓</string>
+    <string name="bg_off">kapalı</string>
+    <string name="bg_restricted">kısıtlı</string>
+    <string name="bg_unknown">bilinmiyor</string>
+    <string name="bg_open">[ayarı aç]</string>
+
+    <!-- Settings · update and about -->
+    <string name="up_app">uygulama</string>
+    <string name="up_weekly">haftalık</string>
+    <string name="up_do">[güncelle]</string>
+    <string name="up_checking">denetleniyor…</string>
+    <string name="up_current">güncel ✓</string>
+    <string name="up_failed">güncellenemedi</string>
+    <string name="up_players">oynatıcı önbelleği</string>
+    <string name="up_players_clear">[oynatıcı önbelleğini temizle]</string>
+    <string name="up_players_hint">YouTube linklerini hızlandırır · YouTube sorun çıkarırsa boşalt</string>
+    <string name="up_players_cleared">oynatıcı önbelleği temizlendi.</string>
+    <string name="about_license">lisans</string>
+    <string name="about_source">kaynak kodu</string>
+    <string name="about_source_soon">GitHub · ilk sürümle birlikte</string>
+    <string name="about_licenses">[bileşen lisansları]</string>
+    <string name="path_licenses">ayarlar/lisanslar</string>
+    <string name="lic_title">LİSANSLAR</string>
+    <string name="lic_intro">Burock DoCo aşağıdaki açık kaynak yazılımları ve yazı tipini kullanır.</string>
+    <string name="lic_show">[lisans metni]</string>
+    <string name="lic_hide">[metni gizle]</string>
+
+    <!-- First start -->
+    <string name="first_step">%1$d/2 · %2$s</string>
+    <string name="first_setup">kurulum</string>
+    <string name="first_permissions">izinler</string>
+    <string name="first_intro">YouTube, Instagram, TikTok, X ve Facebook\'tan video, ses ve fotoğraf indir.</string>
+    <string name="first_programs">Python ve ffmpeg açılıyor</string>
+    <string name="first_js">JavaScript motoru</string>
+    <string name="first_ytdlp">yt-dlp güncelleniyor</string>
+    <string name="first_ytdlp_current">yt-dlp %1$s güncel</string>
+    <string name="first_ytdlp_failed">yt-dlp güncellenemedi · paketteki sürümle devam</string>
+    <string name="first_once">ilk açılış birkaç saniye sürer, sonra bir daha olmaz.</string>
+    <string name="first_continue">DEVAM</string>
+    <string name="first_failed">Kurulum tamamlanamadı. Telefonda biraz yer açıp tekrar dene.</string>
+    <string name="perm_title">İZİNLER</string>
+    <string name="perm_notifications">bildirimler</string>
+    <string name="perm_notifications_why">indirmenin ilerlemesi bildirimde görünsün</string>
+    <string name="perm_battery">pil kısıtlaması</string>
+    <string name="perm_battery_why">ekran kapalıyken indirmeler kesilmesin</string>
+    <string name="perm_autostart">otomatik başlatma</string>
+    <string name="perm_autostart_only">sadece Xiaomi</string>
+    <string name="perm_autostart_why">telefon uygulamayı arka planda kapatmasın</string>
+    <string name="perm_allow">[ izin ver ]</string>
+    <string name="perm_open">[ ayarı aç ]</string>
+    <string name="perm_start">BAŞLA</string>
+    <string name="perm_later">izinleri sonra Ayarlar › arka plan\'dan da verebilirsin</string>
+    <plurals name="perm_optional">
+        <item quantity="one">isteğe bağlı; vermezsen indirmeler ekran kapalıyken kesilebilir.</item>
+        <item quantity="other">hepsi isteğe bağlı; vermezsen indirmeler ekran kapalıyken kesilebilir.</item>
     </plurals>
 </resources>

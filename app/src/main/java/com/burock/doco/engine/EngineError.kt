@@ -9,7 +9,7 @@ enum class ErrorCode(@StringRes val text: Int) {
     INVALID_URL(R.string.err_invalid_url),
     UNSUPPORTED(R.string.err_unsupported),
     SESSION_EXPIRED(R.string.err_session_expired),
-    /** The saved session is fine, but Instagram does not hand out the content: connecting again would not help. */
+    /** The saved session is fine, but the site does not hand out the content: connecting again would not help. */
     WITHHELD_STORY(R.string.err_withheld_story),
     WITHHELD_POST(R.string.err_withheld_post),
     PRIVATE(R.string.err_private),
@@ -34,14 +34,20 @@ enum class ErrorCode(@StringRes val text: Int) {
     DOWNLOAD_FAILED(R.string.err_download_failed),
     CONVERT_FAILED(R.string.err_convert_failed),
     SAVE_FAILED(R.string.err_save_failed),
+    NOT_MEDIA(R.string.err_not_media),
+    FILE_UNREADABLE(R.string.err_file_unreadable),
+    FILE_GONE(R.string.err_file_gone),
+    CANNOT_REMUX(R.string.err_cannot_remux),
+    COOKIES_INVALID(R.string.err_cookies_invalid),
+    COOKIES_NO_SESSION(R.string.err_cookies_no_session),
     INTERNAL(R.string.err_internal);
 
     fun message(context: Context, platform: Platform?): String =
         context.getString(text, platform?.displayName ?: context.getString(R.string.err_site))
 
-    /** Signing in (again) helps; only Instagram has a login window so far. */
+    /** Signing in (again) helps. */
     fun asksForLogin(platform: Platform?) =
-        platform == Platform.INSTAGRAM && this in setOf(SESSION_EXPIRED, PRIVATE_ACCOUNT, LOGIN_REQUIRED_ACCOUNT)
+        platform?.hasAccount == true && this in setOf(SESSION_EXPIRED, PRIVATE_ACCOUNT, LOGIN_REQUIRED_ACCOUNT)
 }
 
 /** [detail] is the programs' own output, for the log only. */

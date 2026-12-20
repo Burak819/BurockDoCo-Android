@@ -7,6 +7,8 @@ import java.util.zip.ZipInputStream
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("com.google.devtools.ksp")
+    id("androidx.room3")
 }
 
 /** Downloads pinned files; a file that is not exactly the pinned one fails the build. */
@@ -209,6 +211,11 @@ androidComponents {
     }
 }
 
+// The tables of each database version, needed to write migrations later.
+room3 {
+    schemaDirectory("$projectDir/schemas")
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.foundation:foundation")
@@ -218,6 +225,9 @@ dependencies {
     implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.datastore:datastore-preferences:1.3.0")
     implementation("androidx.window:window-core:1.5.1")
+    implementation("androidx.room3:room3-runtime:3.0.3")
+    implementation("androidx.sqlite:sqlite-framework:2.7.1")
+    ksp("androidx.room3:room3-compiler:3.0.3")
     // Only native files and the yt-dlp file are used, so their Android UI dependencies stay out.
     implementation("io.github.deniscerri:ytdlnis_packages.python:3.14.10-1") { isTransitive = false }
     implementation("io.github.deniscerri:ytdlnis_packages.ffmpeg:9.0.2-1") { isTransitive = false }

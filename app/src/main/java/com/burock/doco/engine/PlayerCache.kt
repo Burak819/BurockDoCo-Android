@@ -38,6 +38,9 @@ class PlayerCache(private val folder: File, private val log: (String) -> Unit) {
 
     fun delete(files: List<File>) = files.forEach { it.delete() }
 
+    /** Bytes on the phone. */
+    fun size(): Long = players.listFiles().orEmpty().sumOf { it.length() }
+
     fun clear() {
         players.deleteRecursively()
     }

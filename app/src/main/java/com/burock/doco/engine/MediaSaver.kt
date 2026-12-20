@@ -1,12 +1,16 @@
 package com.burock.doco.engine
 
+import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
+import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 
 enum class MediaKind(val folder: String, internal val type: String) {
     VIDEO("Movies", "video"), AUDIO("Music", "audio"), PHOTO("Pictures", "image")
@@ -15,44 +19,98 @@ enum class MediaKind(val folder: String, internal val type: String) {
 /** The app's folder inside Movies, Music and Pictures. */
 const val SAVE_FOLDER = "Burock DoCo"
 
+/** How a file gets its number when its name is taken. */
+internal enum class Numbers {
+    /** Android's own way. */
+    ANDROID,
+
+    /** "name", "name (2)", "name (3)" */
+    FROM_TWO,
+
+    /** "name", "name (1)", "name (2)", as the desktop numbers repaired files. */
+    FROM_ONE,
+}
+
 /** Copies finished files into the shared folders, where galleries and players find them. Needs no storage permission. */
 object MediaSaver {
-    /** Saves [file] as [name]`.`[extension]; Android numbers it if that name is taken. */
-    fun save(context: Context, file: File, name: String, extension: String, kind: MediaKind, stop: StopSignal): Uri {
-        val volume = MediaStore.VOLUME_EXTERNAL_PRIMARY
-        val collection = when (kind) {
-            MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(volume)
-            MediaKind.AUDIO -> MediaStore.Audio.Media.getContentUri(volume)
-            MediaKind.PHOTO -> MediaStore.Images.Media.getContentUri(volume)
+    /** Folders in which every app may save, see Android's MediaProvider. */
+    private val OPEN_FOLDERS = setOf("Download", "Documents", "DCIM", "Movies", "Pictures", "Music", "Recordings", "Podcasts", "Audiobooks", "Ringtones", "Alarms", "Notifications")
+
+    internal fun canSaveIn(path: String) = path.substringBefore('/') in OPEN_FOLDERS
+
+    /** Saves [file] as [name]`.`[extension] in the app's folder. */
+    internal fun save(
+        context: Context, file: File, name: String, extension: String, kind: MediaKind, stop: StopSignal, numbers: Numbers = Numbers.ANDROID,
+    ): Uri = write(context, file, collection(kind), Place("${kind.folder}/$SAVE_FOLDER", name, extension, mimeType(extension, kind)), stop, numbers)
+
+    /** Saves into [folder], the one of the original file; null if Android does not allow it there. */
+    internal fun saveBeside(context: Context, file: File, name: String, extension: String, kind: MediaKind, folder: Folder, stop: StopSignal): Uri? {
+        if (!canSaveIn(folder.path)) return null
+        val place = Place(folder.path, name, extension, mimeType(extension, kind))
+        // Which list takes a folder differs: "Download" belongs to the files, "Movies" to the videos.
+        listOf(collection(kind, folder.volume), MediaStore.Files.getContentUri(folder.volume)).forEach { collection ->
+            try {
+                return write(context, file, collection, place, stop, Numbers.FROM_ONE)
+            } catch (e: IllegalArgumentException) {
+                AppLog.add("No saving in ${folder.path.substringBefore('/')}: ${e.message}")
+            }
         }
-        val resolver = context.contentResolver
-        fun insert(title: String) = resolver.insert(
-            collection,
-            ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, "$title.$extension")
-                put(MediaStore.MediaColumns.MIME_TYPE, mimeType(extension, kind))
-                put(MediaStore.MediaColumns.RELATIVE_PATH, "${kind.folder}/$SAVE_FOLDER")
-                put(MediaStore.MediaColumns.IS_PENDING, 1)
-            },
-        )
-        val uri = try {
-            insert(name)
+        return null
+    }
+
+    private fun collection(kind: MediaKind, volume: String = MediaStore.VOLUME_EXTERNAL_PRIMARY): Uri = when (kind) {
+        MediaKind.VIDEO -> MediaStore.Video.Media.getContentUri(volume)
+        MediaKind.AUDIO -> MediaStore.Audio.Media.getContentUri(volume)
+        MediaKind.PHOTO -> MediaStore.Images.Media.getContentUri(volume)
+    }
+
+    private class Place(val folder: String, val name: String, val extension: String, val mimeType: String)
+
+    /** Names that files being written right now will get. */
+    private val claimed = mutableSetOf<String>()
+
+    private fun write(context: Context, file: File, collection: Uri, place: Place, stop: StopSignal, numbers: Numbers): Uri {
+        if (numbers == Numbers.ANDROID) return try {
+            write(context, file, collection, place, place.name, stop)
         } catch (_: IllegalStateException) {
             // Android stops numbering after 32 files of the same name.
-            insert("$name ${System.currentTimeMillis()}")
-        } ?: throw EngineError(ErrorCode.SAVE_FAILED, detail = "MediaStore gave no entry")
+            write(context, file, collection, place, "${place.name} ${System.currentTimeMillis()}", stop)
+        }
+        val first = if (numbers == Numbers.FROM_TWO) 2 else 1
+        val name = synchronized(claimed) {
+            generateSequence(first - 1) { it + 1 }.map { if (it < first) place.name else "${place.name} ($it)" }
+                .first { "${place.folder}/$it.${place.extension}" !in claimed && !isTaken(context, collection, place, it) }
+                .also { claimed += "${place.folder}/$it.${place.extension}" }
+        }
         try {
-            (resolver.openOutputStream(uri) ?: throw IOException("no stream")).use { out ->
-                file.inputStream().use { input ->
-                    val buffer = ByteArray(1 shl 20)
-                    while (true) {
-                        stop.check()
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        out.write(buffer, 0, count)
-                    }
-                }
-            }
+            return write(context, file, collection, place, name, stop)
+        } finally {
+            synchronized(claimed) { claimed -= "${place.folder}/$name.${place.extension}" }
+        }
+    }
+
+    private fun isTaken(context: Context, collection: Uri, place: Place, name: String): Boolean {
+        val file = "$name.${place.extension}"
+        @Suppress("DEPRECATION") // Only asks whether the name is there; Android 10 answers no, which the query below makes up for.
+        if (File(Environment.getExternalStorageDirectory(), "${place.folder}/$file").exists()) return true
+        val where = "${MediaStore.MediaColumns.DISPLAY_NAME} = ? AND ${MediaStore.MediaColumns.RELATIVE_PATH} = ?"
+        return context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), where, arrayOf(file, "${place.folder}/"), null)
+            ?.use { it.count > 0 } == true
+    }
+
+    private fun write(context: Context, file: File, collection: Uri, place: Place, name: String, stop: StopSignal): Uri {
+        val resolver = context.contentResolver
+        val uri = resolver.insert(
+            collection,
+            ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, "$name.${place.extension}")
+                put(MediaStore.MediaColumns.MIME_TYPE, place.mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, place.folder)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            },
+        ) ?: throw EngineError(ErrorCode.SAVE_FAILED, detail = "MediaStore gave no entry")
+        try {
+            (resolver.openOutputStream(uri) ?: throw IOException("no stream")).use { out -> file.inputStream().use { copy(it, out, stop) } }
             resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
         } catch (e: Exception) {
             resolver.delete(uri, null, null)
@@ -71,4 +129,36 @@ object MediaSaver {
             "jpg" -> "image/jpeg"
             else -> "${kind.type}/$extension"
         }
+
+    // ------------------------------------------------------------------ files of the history
+
+    /** The addresses of all files this app has saved and that are still there (not in the gallery's trash). */
+    internal fun existing(context: Context): Set<String> = MediaKind.entries.flatMap { kind ->
+        val collection = collection(kind)
+        context.contentResolver.query(collection, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { rows ->
+            List(rows.count) {
+                rows.moveToPosition(it)
+                ContentUris.withAppendedId(collection, rows.getLong(0)).toString()
+            }
+        }.orEmpty()
+    }.toSet()
+
+    /** False if Android refuses, for example for a file that a gallery has taken over. */
+    internal fun delete(context: Context, uri: String): Boolean = try {
+        context.contentResolver.delete(Uri.parse(uri), null, null)
+        true
+    } catch (e: SecurityException) {
+        AppLog.add("A file could not be deleted: ${e.javaClass.simpleName}")
+        false
+    }
+}
+
+internal fun copy(from: InputStream, to: OutputStream, stop: StopSignal) {
+    val buffer = ByteArray(1 shl 20)
+    while (true) {
+        stop.check()
+        val count = from.read(buffer)
+        if (count < 0) return
+        to.write(buffer, 0, count)
+    }
 }

@@ -86,8 +86,15 @@ class FormatsTest {
         assertEquals("299+140-1", planVideo(formats, 1080).selector)
         assertEquals("en-US", planVideo(formats, 1080).audioLanguage)
         assertEquals("251-1", planAudio(formats).part.id)
+        assertEquals("299+140-0", planVideo(formats, 1080, turkish = true).selector)
+        assertEquals("tr", planVideo(formats, 1080, turkish = true).audioLanguage)
+        assertEquals("299", planVideo(formats, 1080, removeAudio = true, turkish = true).selector)
+        assertEquals("251-0", planAudio(formats, turkish = true).part.id)
+        // Without a Turkish track the original stays.
+        assertEquals("299+140", planVideo(youtube, 1080, turkish = true).selector)
         // YouTube's 360p file with the sound built in.
         assertEquals("18", planVideo(formats + f("18", "mp4", 640, 360, "avc1.42001E", "mp4a.40.2", 600.0), 360).selector)
+        assertEquals("134+140-0", planVideo(formats + f("18", "mp4", 640, 360, "avc1.42001E", "mp4a.40.2", 600.0), 360, turkish = true).selector)
     }
 
     @Test

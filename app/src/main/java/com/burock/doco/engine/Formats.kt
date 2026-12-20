@@ -114,6 +114,7 @@ data class Format(
     val isDrc get() = "drc" in id || "DRC" in note
     val isOriginalLanguage get() = (languagePreference ?: 0.0) >= 10 || "original" in note
     val language2 get() = language?.let(::languageBase)?.takeIf { it.isNotEmpty() }
+    val isTurkish get() = isAudioOnly && language2 == "tr"
     val isXGif get() = url?.contains("/tweet_video/") == true
 
     fun sizeEstimate(duration: Double?): Long? =
@@ -168,17 +169,20 @@ fun tiersOf(formats: List<Format>, platform: Platform?) =
  */
 fun planVideo(
     formats: List<Format>, requested: Int, best: Boolean = false, removeAudio: Boolean = false,
-    duration: Double? = null, platform: Platform? = null,
+    duration: Double? = null, platform: Platform? = null, turkish: Boolean = false,
 ): VideoPlan {
     val videos = formats.filter { it.isVideoFor(platform) }
     if (videos.isEmpty()) return planUnknown(formats, duration)
     val tiers = tiersOf(formats, platform)
     val tier = tiers.find { requested == 0 || it <= requested } ?: tiers.last()
-    val atTier = videos.filter { it.tier == tier }
+    // A file with the sound built in (YouTube's 360p) has the original language, so it is no choice when the Turkish
+    // track is wanted and there is one.
+    val wantsTrack = turkish && !removeAudio && formats.any { it.isTurkish }
+    val atTier = videos.filter { it.tier == tier }.let { all -> if (wantsTrack) all.filterNot { it.isCombined }.ifEmpty { all } else all }
     val compatible = !best && tier <= COMPATIBLE_MAX
 
     if (compatible) {
-        val audio = if (removeAudio) null else pickAudio(formats) { if (it == AudioCodec.AAC) 1 else 0 }
+        val audio = if (removeAudio) null else pickAudio(formats, turkish) { if (it == AudioCodec.AAC) 1 else 0 }
         fun fits(f: Format) = f.videoCodec == VideoCodec.H264 && when {
             f.isCombined -> removeAudio || f.audioCodec == AudioCodec.AAC
             else -> audio == null || audio.audioCodec == AudioCodec.AAC
@@ -193,7 +197,7 @@ fun planVideo(
         compareByDescending<Format> { order.indexOf(it.videoCodec) }.thenBy { it.isHttps }.thenBy { it.shortSide }.thenBy { it.bitrate },
     )
     val container = if (video.videoCodec == VideoCodec.VP9) Container.WEBM else Container.MP4
-    val audio = if (removeAudio || video.isCombined) null else pickAudio(formats) { if (container.holds(it)) 1 else 0 }
+    val audio = if (removeAudio || video.isCombined) null else pickAudio(formats, turkish) { if (container.holds(it)) 1 else 0 }
     return plan(video, audio, tier, false, container, false, duration)
 }
 
@@ -211,19 +215,19 @@ private fun planUnknown(formats: List<Format>, duration: Double?): VideoPlan {
     return plan(best, null, 0, true, Container.MP4, best.videoCodec != VideoCodec.H264, duration)
 }
 
-/** The best separate audio track in the original language: [score] first (AAC for MP4), then bitrate. */
-private fun pickAudio(formats: List<Format>, score: (AudioCodec) -> Int): Format? {
+/** The best separate audio track in the wanted language: [score] first (AAC for MP4), then bitrate. */
+private fun pickAudio(formats: List<Format>, turkish: Boolean, score: (AudioCodec) -> Int): Format? {
     val all = formats.filter { it.isAudioOnly }
-    val original = all.filter { it.isOriginalLanguage }.ifEmpty { all }
-    return original.filterNot { it.isDrc }.ifEmpty { original }
+    val wanted = all.filter { turkish && it.isTurkish }.ifEmpty { all.filter { it.isOriginalLanguage } }.ifEmpty { all }
+    return wanted.filterNot { it.isDrc }.ifEmpty { wanted }
         .maxWithOrNull(compareBy<Format> { score(it.audioCodec) }.thenBy { it.bitrate }.thenBy { it.isHttps })
 }
 
-/** The best audio track in the original language, else the sound of the best video that has one. */
-fun planAudio(formats: List<Format>, duration: Double? = null): AudioPlan {
+/** [music] if it is wanted, else the best audio track in the wanted language, else the sound of the best video that has one. */
+fun planAudio(formats: List<Format>, duration: Double? = null, turkish: Boolean = false, music: Format? = null): AudioPlan {
     // Opus is the best-sounding track at the same bitrate on YouTube.
     val ranking = listOf(AudioCodec.VORBIS, AudioCodec.AAC, AudioCodec.OPUS)
-    val chosen = pickAudio(formats) { ranking.indexOf(it) }
+    val chosen = music ?: pickAudio(formats, turkish) { ranking.indexOf(it) }
         ?: formats.filter { (it.hasVideo || it.isUnknown) && it.hasAudio }.maxWithOrNull(compareBy<Format> { it.isHttps }.thenBy { it.bitrate })
         ?: throw EngineError(ErrorCode.NO_AUDIO)
     return AudioPlan(Part(chosen.id, chosen.sizeEstimate(duration)), chosen.audioCodec)

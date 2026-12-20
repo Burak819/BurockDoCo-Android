@@ -4,13 +4,21 @@ import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
-/** [current] is null while it is being checked; false if the last check failed or is too long ago. */
-data class YtDlpStatus(val version: String?, val current: Boolean?)
+/**
+ * [current] is null while it is being checked; false if the last check failed or is too long ago. While a newer one
+ * is being fetched, [next] is its version and [percent] how much of it is there.
+ */
+data class YtDlpStatus(
+    val version: String?, val current: Boolean?, val next: String? = null, val percent: Int? = null,
+    /** The version before an update that happened since the app was started. */
+    val previous: String? = null,
+)
 
 /**
  * Keeps yt-dlp up to date: at the first start of the app and then weekly, quietly in the background. Without
@@ -24,20 +32,22 @@ class YtDlpUpdater(context: Context, private val tools: Toolbox) {
     private val state = MutableStateFlow(YtDlpStatus(null, null))
     val status: StateFlow<YtDlpStatus> = state
 
-    /** Blocks; call it off the main thread. */
-    fun checkIfDue(now: Long = System.currentTimeMillis()) {
+    /** With [force] also before the week is over. Blocks; call it off the main thread. */
+    fun check(force: Boolean, now: Long = System.currentTimeMillis()) {
         if (!running.tryLock()) return
         try {
             tools.prepare()
             val checked = runCatching { stamp.readText().toLong() }.getOrDefault(0)
-            if (now - checked in 0 until WEEK) {
-                state.value = YtDlpStatus(tools.ytDlpFiles.version(), true)
+            val old = tools.ytDlpFiles.version()
+            if (!force && now - checked in 0 until WEEK) {
+                state.value = state.value.copy(version = old, current = true)
                 return
             }
-            state.value = YtDlpStatus(tools.ytDlpFiles.version(), null)
+            state.value = YtDlpStatus(old, null)
             val error = runCatching(::update).exceptionOrNull()
             if (error == null) stamp.writeText(now.toString()) else AppLog.add("yt-dlp could not be updated: ${error.message ?: error}")
-            state.value = YtDlpStatus(tools.ytDlpFiles.version(), error == null)
+            val new = tools.ytDlpFiles.version()
+            state.value = YtDlpStatus(new, error == null, previous = old.takeIf { it != new })
         } finally {
             download.delete()
             running.unlock()
@@ -46,9 +56,11 @@ class YtDlpUpdater(context: Context, private val tools: Toolbox) {
 
     /** Fetches the latest official yt-dlp and checks it against the published SHA-256. */
     private fun update() {
-        val expected = String(fetch("SHA2-256SUMS")).lines().single { it.endsWith("  yt-dlp") }.substringBefore(' ')
+        val version = latestVersion()
+        val expected = String(fetch(version, "SHA2-256SUMS")).lines().single { it.endsWith("  yt-dlp") }.substringBefore(' ')
         if (sha256(tools.ytDlpFiles.current()!!.readBytes()) == expected) return
-        val bytes = fetch("yt-dlp")
+        state.value = state.value.copy(next = version, percent = 0)
+        val bytes = fetch(version, "yt-dlp") { state.value = state.value.copy(percent = it) }
         check(sha256(bytes) == expected) { "the download does not match its checksum" }
         download.writeBytes(bytes)
         check(tools.starts(download)) { "the new version does not start on this phone" }
@@ -58,21 +70,46 @@ class YtDlpUpdater(context: Context, private val tools: Toolbox) {
         AppLog.add("yt-dlp updated to ${tools.ytDlpFiles.version()}")
     }
 
-    private fun fetch(name: String): ByteArray {
-        val connection = URL("https://github.com/yt-dlp/yt-dlp/releases/latest/download/$name").openConnection() as HttpURLConnection
-        connection.connectTimeout = 15_000
-        connection.readTimeout = 30_000
+    /** GitHub's "latest" leads to ".../releases/tag/2026.12.12". */
+    private fun latestVersion(): String {
+        val connection = open("$RELEASES/latest").apply { instanceFollowRedirects = false }
         try {
-            return connection.inputStream.use { it.readBytes() }
+            return connection.getHeaderField("Location")?.substringAfter("/tag/", "")?.takeIf { it.isNotEmpty() } ?: error("no release found")
         } finally {
             connection.disconnect()
         }
+    }
+
+    private fun fetch(version: String, name: String, onPercent: (Int) -> Unit = {}): ByteArray {
+        val connection = open("$RELEASES/download/$version/$name")
+        try {
+            val size = connection.contentLength
+            val bytes = ByteArrayOutputStream()
+            val part = ByteArray(1 shl 16)
+            connection.inputStream.use { input ->
+                while (true) {
+                    val count = input.read(part)
+                    if (count < 0) break
+                    bytes.write(part, 0, count)
+                    if (size > 0) onPercent((bytes.size() * 100L / size).toInt())
+                }
+            }
+            return bytes.toByteArray()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun open(url: String) = (URL(url).openConnection() as HttpURLConnection).apply {
+        connectTimeout = 15_000
+        readTimeout = 30_000
     }
 
     private fun sha256(bytes: ByteArray) =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
     private companion object {
+        const val RELEASES = "https://github.com/yt-dlp/yt-dlp/releases"
         const val WEEK = 7 * 24 * 3600 * 1000L
     }
 }

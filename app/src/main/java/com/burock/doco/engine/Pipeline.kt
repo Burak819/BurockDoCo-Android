@@ -5,11 +5,12 @@ import com.burock.doco.R
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.time.LocalDateTime
 
-/** A finished file in the phone's shared folders. [label] is "1080p", "MP3 · 320" or "JPG". */
-data class SavedFile(val uri: String, val kind: MediaKind, val label: String)
+/** A finished file in the phone's shared folders. [label] is "1080p", "MP3 · 320" or "JPG", [size] in bytes. */
+data class SavedFile(val uri: String, val kind: MediaKind, val label: String, val size: Long = 0)
 
-enum class Step { PREPARING, DOWNLOADING, CONVERTING, SAVING }
+enum class Step { PREPARING, DOWNLOADING, REPAIRING, CONVERTING, SAVING }
 
 /** How far a download is. [percent] counts over all items; speed in bytes per second, [eta] in seconds. */
 data class Progress(val step: Step, val percent: Double? = null, val speed: Double? = null, val eta: Double? = null)
@@ -27,8 +28,8 @@ class Pipeline(
 ) {
     /** What one chosen item becomes. [index] is its number in the post, 0 for the post's own sound. */
     private sealed class Task(val index: Int) {
-        class Read(val entry: Entry, index: Int) : Task(index)
-        class Gallery(val source: Source.Gallery, index: Int, val isVideo: Boolean) : Task(index)
+        class Read(val entry: Entry, index: Int, val asGif: Boolean) : Task(index)
+        class Gallery(val source: Source.Gallery, index: Int, val isVideo: Boolean, val asGif: Boolean = false) : Task(index)
     }
 
     private lateinit var tasks: List<Task>
@@ -89,9 +90,10 @@ class Pipeline(
     private fun tasksOf(post: Post): List<Task> {
         val chosen = if (request.items == null || post.info.items.isEmpty()) post.entries else post.entries.filter { it.index in request.items }
         val tasks = chosen.filter { !request.audio || it.isVideo && !it.isGif }.map { entry ->
+            val asGif = entry.isGif && request.realGifs
             when (val source = entry.source) {
-                is Source.YtDlp -> Task.Read(source.entry, entry.index)
-                is Source.Gallery -> Task.Gallery(source, entry.index, entry.isVideo)
+                is Source.YtDlp -> Task.Read(source.entry, entry.index, asGif)
+                is Source.Gallery -> Task.Gallery(source, entry.index, entry.isVideo, asGif)
             }
         }
         if (tasks.isNotEmpty()) return tasks
@@ -107,36 +109,41 @@ class Pipeline(
         val marker = File(dir, "ready.json")
         val ready = runCatching { Ready.parse(JSONObject(marker.readText())) }.getOrNull()?.takeIf { it.uri != null || File(dir, RESULT).exists() }
             ?: when (task) {
-                is Task.Read -> if (request.audio) audioOf(i, task, dir) else videoOf(i, task, dir)
+                is Task.Read -> if (request.audio) audioOf(i, task, dir) else if (task.asGif) gifOf(i, task, dir) else videoOf(i, task, dir)
                 is Task.Gallery -> galleryItem(i, task, dir, cover)
-            }.also {
+            }.copy(size = File(dir, RESULT).length()).also {
                 write(marker, it.toJson())
                 // The sources are only in the way now: a long video would take its space three times.
                 dir.listFiles().orEmpty().filter { file -> file.name != RESULT && file != marker }.forEach { file -> file.delete() }
             }
-        ready.uri?.let { return SavedFile(it, ready.kind, ready.label) }
+        ready.uri?.let { return SavedFile(it, ready.kind, ready.label, ready.size) }
         report(i, Step.SAVING, null)
         val stem = fileStem(info.title)
-        val name = if (info.items.size > 1 && task.index > 0) "$stem - ${task.index}" else stem
-        val uri = MediaSaver.save(context, File(dir, RESULT), name, ready.extension, ready.kind, stop).toString()
+        val (name, numbers) = when {
+            info.storyOf != null -> storyFileName(info.title, LocalDateTime.now()) to Numbers.FROM_TWO
+            info.items.size > 1 && task.index > 0 -> "$stem - ${task.index}" to Numbers.ANDROID
+            else -> stem to Numbers.ANDROID
+        }
+        val uri = MediaSaver.save(context, File(dir, RESULT), name, ready.extension, ready.kind, stop, numbers).toString()
         write(marker, ready.copy(uri = uri).toJson())
         File(dir, RESULT).delete()
-        return SavedFile(uri, ready.kind, ready.label)
+        return SavedFile(uri, ready.kind, ready.label, ready.size)
     }
 
     /** An item whose file is finished; [uri] once it is in the shared folder. */
-    private data class Ready(val extension: String, val kind: MediaKind, val label: String, val uri: String? = null) {
-        fun toJson(): String = JSONObject().put("extension", extension).put("kind", kind.name).put("label", label).put("uri", uri).toString()
+    private data class Ready(val extension: String, val kind: MediaKind, val label: String, val uri: String? = null, val size: Long = 0) {
+        fun toJson(): String = JSONObject().put("extension", extension).put("kind", kind.name).put("label", label).put("uri", uri)
+            .put("size", size).toString()
 
         companion object {
             fun parse(json: JSONObject) =
-                Ready(json.getString("extension"), MediaKind.valueOf(json.getString("kind")), json.getString("label"), json.text("uri"))
+                Ready(json.getString("extension"), MediaKind.valueOf(json.getString("kind")), json.getString("label"), json.text("uri"), json.optLong("size"))
         }
     }
 
     private fun videoOf(i: Int, task: Task.Read, dir: File): Ready {
         val entry = task.entry
-        val plan = planVideo(entry.formats, request.quality, request.best, request.removeAudio, entry.duration, request.platform)
+        val plan = planVideo(entry.formats, request.quality, request.best, request.removeAudio, entry.duration, request.platform, request.turkishAudio)
         val subtitle = entry.subtitles.choose(request.subtitles)
         val withCover = plan.container != Container.WEBM
         val args = buildList {
@@ -159,13 +166,27 @@ class Pipeline(
         return Ready(plan.container.extension, MediaKind.VIDEO, if (plan.tier > 0) tierLabel(plan.tier) else plan.container.extension.uppercase())
     }
 
+    private fun gifOf(i: Int, task: Task.Read, dir: File): Ready {
+        val plan = planVideo(task.entry.formats, 0, duration = task.entry.duration, platform = request.platform)
+        return toGif(i, download(i, task.entry, listOf("-f", plan.selector, "--merge-output-format", "mkv"), plan.parts, dir), dir)
+    }
+
+    /** Galleries and Android's own rules count a GIF as a picture. */
+    private fun toGif(i: Int, media: File, dir: File): Ready {
+        convert(i, dir, tools.probe(media, stop), true) { output -> gifArgs(media, output) }
+        return Ready("gif", MediaKind.PHOTO, "GIF")
+    }
+
     private fun subtitleTitle(chosen: ChosenSubtitle): String {
         val name = context.getString(if (chosen.language == "tr") R.string.subtitle_turkish else R.string.subtitle_english)
         return if (chosen.auto) context.getString(R.string.subtitle_auto, name) else name
     }
 
     private fun audioOf(i: Int, task: Task.Read, dir: File): Ready {
-        val plan = planAudio(task.entry.formats, task.entry.duration)
+        val plan = planAudio(
+            task.entry.formats, task.entry.duration, request.turkishAudio,
+            task.entry.music.takeIf { request.originalSound && request.platform == Platform.TIKTOK },
+        )
         val media = download(i, task.entry, listOf("-f", plan.part.id) + COVER_ARGS, listOf(plan.part), dir)
         return soundOf(i, media, companion(dir, "jpg"), dir)
     }
@@ -178,6 +199,7 @@ class Pipeline(
             val extension = file.extension.lowercase().ifEmpty { "jpg" }
             return Ready(extension, MediaKind.PHOTO, extension.uppercase())
         }
+        if (task.asGif) return toGif(i, file, dir)
         // A video only gallery-dl could read becomes a compatible MP4 like any other.
         val probe = tools.probe(file, stop)
         convert(i, dir, probe, probe.needsTranscode) { output ->
