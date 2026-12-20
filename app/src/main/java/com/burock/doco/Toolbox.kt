@@ -6,6 +6,7 @@ import java.io.File
 import java.io.InputStream
 import java.net.URL
 import java.security.MessageDigest
+import java.time.Instant
 import java.util.zip.ZipInputStream
 
 /** Starts the bundled programs: Python (yt-dlp, gallery-dl), ffmpeg and QuickJS. */
@@ -102,6 +103,20 @@ class Toolbox(private val context: Context) {
     fun describe(file: File): String = probe(
         file, "stream=codec_name,width,height,avg_frame_rate:format=format_name,duration,bit_rate",
     ).replace("\n", " / ")
+
+    /**
+     * Galleries sort by the date inside a video, so an old post would land far down. If [file] carries one,
+     * writes a copy dated now to [target], without re-encoding. False if [file] should be kept as it is.
+     */
+    fun dateNow(file: File, target: File): Boolean {
+        val isVideo = file.extension.lowercase() in setOf("mp4", "mov", "m4v", "mkv", "webm")
+        if (!isVideo || probe(file, "format_tags=creation_time").isEmpty()) return false
+        val now = "creation_time=${Instant.now()}"
+        val result = ffmpeg("-i", "$file", "-map", "0", "-c", "copy", "-metadata", now, "-metadata:s", now, "$target")
+        // The date only affects sorting, so a failure must not cost the download.
+        if (result.exitCode != 0) AppLog.add("Video tarihi değiştirilemedi (ffmpeg ${result.exitCode}), olduğu gibi kaydediliyor")
+        return result.exitCode == 0
+    }
 
     fun seconds(file: File): Double = probe(file, "format=duration").substringAfter('|').toDoubleOrNull() ?: 0.0
 

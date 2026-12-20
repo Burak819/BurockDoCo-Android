@@ -134,7 +134,12 @@ class Jobs(private val context: Context, private val tools: Toolbox, private val
         )
     }
 
-    private fun save(file: File) = AppLog.add("Kaydedildi: ${MediaSaver.save(context, file)}")
+    private fun save(file: File) {
+        val dated = File(work, "dated").apply { mkdirs() }.resolve(file.name)
+        val ready = if (tools.dateNow(file, dated)) dated else file
+        AppLog.add("Kaydedildi: ${MediaSaver.save(context, ready)}")
+        dated.delete()
+    }
 
     private fun showLine(line: String) {
         val percent = Regex("""^\[download]\s+([\d.]+)%""").find(line)
