@@ -34,7 +34,7 @@ class Jobs(private val context: Context, private val tools: Toolbox, private val
                 Job.UPDATE -> update()
                 Job.COMPARE -> compare(url)
                 Job.VIDEO -> {
-                    val file = download(url, "-f", VIDEO_1080, "--merge-output-format", "mp4")
+                    val file = download(url, *VIDEO_1080)
                     file.copyTo(sample, overwrite = true)
                     save(file)
                 }
@@ -43,7 +43,7 @@ class Jobs(private val context: Context, private val tools: Toolbox, private val
                 Job.TO_MP3 -> convert("mp3", "-vn", "-c:a", "libmp3lame", "-q:a", "2")
                 Job.REMUX -> convert("mkv", "-map", "0", "-c", "copy")
                 Job.WHATSAPP -> whatsApp()
-                Job.LONG -> download(url, "-f", VIDEO_1080, "--merge-output-format", "mp4", "--limit-rate", "700K")
+                Job.LONG -> download(url, *VIDEO_1080, "--limit-rate", "700K")
             }
         } finally {
             work.deleteRecursively()
@@ -117,7 +117,10 @@ class Jobs(private val context: Context, private val tools: Toolbox, private val
             val done = line.substringAfter("out_time_us=", "").toLongOrNull()
             if (done != null && total > 0) progress((done / 10_000 / total).toInt().coerceIn(0, 100))
         })
-        check(result.exitCode == 0) { "ffmpeg çıkış ${result.exitCode}: ${result.output.trim().lines().takeLast(3)}" }
+        check(result.exitCode == 0) {
+            val reasons = result.output.lines().filter { Regex("(?i)error|failed|invalid").containsMatchIn(it) }
+            "ffmpeg çıkış ${result.exitCode}: ${reasons.take(3).joinToString(" / ")}"
+        }
         AppLog.add("ffmpeg .$extension: ${result.millis} ms (kaynak $total sn), ${out.length() / 1024} KB")
         AppLog.add("İçerik: ${tools.describe(out)}")
         save(out)
@@ -144,6 +147,13 @@ class Jobs(private val context: Context, private val tools: Toolbox, private val
     }
 
     private companion object {
-        const val VIDEO_1080 = "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]"
+        /**
+         * "res" looks at the shorter side, so upright 1080x1920 videos count as 1080p too. The width limit
+         * stops ultra-wide 1440p videos (2560x1072) from slipping through as 1080p.
+         */
+        val VIDEO_1080 = arrayOf(
+            "-f", "bv*[width<=1920][ext=mp4]+ba[ext=m4a]/bv*[width<=1920]+ba/b", "-S", "res:1080",
+            "--merge-output-format", "mp4",
+        )
     }
 }

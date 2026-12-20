@@ -49,6 +49,10 @@ val fetchWheels = tasks.register<FetchWheels>("fetchWheels") {
     )
 }
 
+// The app ships for arm64 phones only. The PC emulator cannot run its arm64 programs, so
+// `-Pemulator` builds a local-only x86_64 copy for testing there.
+val abi = if (providers.gradleProperty("emulator").isPresent) "x86_64" else "arm64-v8a"
+
 android {
     namespace = "com.burock.doco"
     compileSdk {
@@ -61,7 +65,15 @@ android {
         targetSdk = 37
         versionCode = 1
         versionName = "0.1-deneme"
-        ndk { abiFilters += "arm64-v8a" }
+        ndk { abiFilters += abi }
+    }
+    buildTypes {
+        release {
+            // Unsigned; only built to see how small the real app can get.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+        }
     }
     buildFeatures {
         compose = true
