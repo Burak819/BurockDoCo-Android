@@ -16,6 +16,8 @@ object PowerSettings {
             AppLog.add("Pil: uygulama zaten muaf")
             return
         }
+        // HyperOS answers this standard request with its own battery page instead of a yes/no window.
+        if (Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)) AppLog.add("Açılan sayfada \"Kısıtlama yok\" seç")
         open(context, "Pil izni penceresi", Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, appUri(context)))
     }
 

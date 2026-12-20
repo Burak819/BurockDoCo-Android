@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.BatteryManager
 import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
@@ -116,6 +117,7 @@ class JobService : Service() {
                 LocalTime.now().withNano(0), SystemClock.elapsedRealtime() / 1000, SystemClock.uptimeMillis() / 1000,
                 bytes / 1024, "ekran=${power.isInteractive}", "doze=${power.isDeviceIdleMode}",
                 "muaf=${power.isIgnoringBatteryOptimizations(packageName)}", title,
+                "sarj=${getSystemService(BatteryManager::class.java).isCharging}",
             ).joinToString(",") + "\n",
         )
     }

@@ -126,15 +126,14 @@ class Jobs(private val context: Context, private val tools: Toolbox, private val
         save(out)
     }
 
+    /** Software encoding only: the bundled ffmpeg cannot open the phone's hardware encoder from its own process. */
     private fun whatsApp() {
         val scale = "scale='if(gt(iw,ih),min(1920,iw),min(1080,iw))':'if(gt(iw,ih),min(1080,ih),min(1920,ih))'" +
             ":force_original_aspect_ratio=decrease:force_divisible_by=2"
-        val audio = arrayOf("-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart")
-        AppLog.add("İşlemciyle (libx264):")
-        convert("mp4", "-vf", scale, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", *audio)
-        AppLog.add("Video çipiyle (h264_mediacodec):")
-        runCatching { convert("mp4", "-vf", "$scale,format=nv12", "-c:v", "h264_mediacodec", "-b:v", "5M", *audio) }
-            .onFailure { AppLog.add("Çip ile çeviri olmadı: ${it.message}") }
+        convert(
+            "mp4", "-vf", scale, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart",
+        )
     }
 
     private fun save(file: File) = AppLog.add("Kaydedildi: ${MediaSaver.save(context, file)}")
