@@ -24,12 +24,18 @@ class Toolbox(private val context: Context) {
     private val jsFallback = File(context.cacheDir, "js-engine-fallback.txt")
     /** Survives app updates and Android's "clear cache". */
     private val ytDlpCache = File(home, "yt-dlp-cache")
+    private val players = PlayerCache(ytDlpCache, File(context.cacheDir, "player-cache.txt"), AppLog::add)
+    /** Starts [ytDlp] with its player cache switched on. */
+    private val ytDlpStart = File(site, "doco_yt_dlp.py")
     private val ffmpeg = File(bin, "libffmpeg.so")
     private val ffprobe = File(bin, "libffprobe.so")
     private val python = File(bin, "libpython.so")
 
     @Volatile
     private var process: Process? = null
+
+    @Volatile
+    private var stopped = false
 
     /** Unpacks everything after an install or update; later calls return quickly. */
     fun prepare() = synchronized(Toolbox::class.java) {
@@ -40,6 +46,7 @@ class Toolbox(private val context: Context) {
         site.deleteRecursively()
         unzip(File(bin, "libpython.zip.so").inputStream(), File(base, "python"))
         context.assets.list("wheels")!!.forEach { unzip(context.assets.open("wheels/$it"), site) }
+        context.assets.open("python/${ytDlpStart.name}").use { it.copyInto(ytDlpStart) }
         // A yt-dlp updated inside the app is newer than the packaged one, so it stays.
         if (!ytDlp.exists()) context.resources.openRawResource(PythonR.raw.ytdlp).use { it.copyInto(ytDlp) }
         stamp.writeText(installed)
@@ -68,6 +75,10 @@ class Toolbox(private val context: Context) {
         URL("$release/yt-dlp").openStream().use { it.copyInto(fresh) }
         check(sha256(fresh) == expected) { "İndirilen yt-dlp doğrulanamadı" }
         check(fresh.renameTo(ytDlp)) { "Yeni yt-dlp yerine konamadı" }
+        // The new version may prepare players differently.
+        players.clear()
+        ytDlp("--version")
+        if (players.isOn) AppLog.add("Oynatıcı önbelleği yeni yt-dlp ile çalışıyor")
         return true
     }
 
@@ -77,13 +88,17 @@ class Toolbox(private val context: Context) {
     /** [withJs] false leaves yt-dlp without any JavaScript engine, for the comparison. */
     fun ytDlp(vararg args: String, withJs: Boolean = true, onLine: (String) -> Unit = {}): Result {
         val js = if (withJs) listOf("--js-runtimes", "quickjs:$jsEngine") else listOf("--no-js-runtimes")
-        jsFallback.delete()
-        val result = run(
-            listOf("$python", "$ytDlp", "--ffmpeg-location", "$ffmpeg", "--cache-dir", "$ytDlpCache") + js + args,
-            onLine = onLine,
-        )
-        if (jsFallback.exists()) AppLog.add("QuickJS-ng çalışmadı, eski QuickJS kullanıldı (${jsFallback.readText().trim()})")
-        return result
+        stopped = false
+        return players.use({ stopped }) { cache ->
+            jsFallback.delete()
+            val cacheArgs = if (cache) listOf("--cache-dir", "$ytDlpCache") else listOf("--no-cache-dir")
+            val result = run(
+                listOf("$python", "$ytDlpStart", "--ffmpeg-location", "$ffmpeg") + cacheArgs + js + args,
+                onLine = onLine,
+            )
+            if (jsFallback.exists()) AppLog.add("QuickJS-ng çalışmadı, eski QuickJS kullanıldı (${jsFallback.readText().trim()})")
+            result
+        }
     }
 
     /** Cookies go in through stdin, so they never exist as a readable file. */
@@ -129,6 +144,7 @@ class Toolbox(private val context: Context) {
         run(listOf("$ffprobe", "-v", "error", "-show_entries", entries, "-of", "compact=nk=1", "$file")).output.trim()
 
     fun stop() {
+        stopped = true
         process?.destroy()
     }
 
@@ -146,6 +162,7 @@ class Toolbox(private val context: Context) {
             put("HOME", "$home")
             put("TMPDIR", "${context.cacheDir}")
             put("DOCO_JS_FALLBACK", "$jsFallback")
+            put("DOCO_PLAYER_CACHE", "${players.report}")
         }
         val started = builder.start()
         process = started
