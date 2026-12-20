@@ -334,6 +334,7 @@
 
     <!-- Settings · accounts -->
     <string name="ac_connected">bağlı</string>
+    <string name="login_finishing">bağlandı ✓ · hesap adı alınıyor…</string>
     <string name="ac_not_connected">bağlı değil</string>
     <string name="ac_remove">[kaldır]</string>
     <string name="ac_connect">[bağla]</string>

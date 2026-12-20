@@ -36,13 +36,37 @@ internal class AccountCheck(private val vault: CookieVault) {
         )
     }
 
-    /** facebook.com/me leads to the own profile, or to the login page. */
-    private fun askFacebook(cookies: String) = get("https://www.facebook.com/me", cookies, DESKTOP) {}.let { (status, connection) ->
-        val location = connection.getHeaderField("Location")
-        connection.disconnect()
-        val login = status in 300..399 && "/login" in location.orEmpty()
-        AppLog.add("Facebook session check: HTTP $status${if (login) ", sent to the login page" else ""}")
-        Answer(login, facebookName(location).takeIf { status in 300..399 && !login })
+    /** facebook.com/me leads to the own profile, or to the login page. Like a browser, or Facebook answers 400. */
+    private fun askFacebook(cookies: String): Answer {
+        var login = false
+        for ((url, browser) in listOf("https://www.facebook.com/me" to DESKTOP, "https://m.facebook.com/me" to MOBILE)) {
+            val (status, connection) = get(url, cookies, browser) { browserHeaders() }
+            val location = connection.getHeaderField("Location")
+            connection.disconnect()
+            login = login || status in 300..399 && "/login" in location.orEmpty()
+            val name = facebookName(location).takeIf { status in 300..399 }
+            // Only the kind of answer, never the name.
+            val kind = when {
+                name != null -> "the profile"
+                location == null -> "no redirect"
+                else -> location.substringAfter("://").substringBefore('?').substringAfter('/').substringBefore('/').take(20)
+            }
+            AppLog.add("Facebook session check (${url.substringAfter("//").substringBefore('.')}): HTTP $status, $kind")
+            if (name != null) return Answer(false, name)
+            if (login) break
+        }
+        return Answer(login, null)
+    }
+
+    /** What a browser sends when a page is opened. */
+    private fun HttpURLConnection.browserHeaders() {
+        setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+        setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9,en;q=0.8")
+        setRequestProperty("Sec-Fetch-Dest", "document")
+        setRequestProperty("Sec-Fetch-Mode", "navigate")
+        setRequestProperty("Sec-Fetch-Site", "none")
+        setRequestProperty("Sec-Fetch-User", "?1")
+        setRequestProperty("Upgrade-Insecure-Requests", "1")
     }
 
     private fun get(url: String, cookies: String, browser: String, more: HttpURLConnection.() -> Unit): Pair<Int, HttpURLConnection> {

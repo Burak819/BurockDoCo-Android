@@ -335,6 +335,7 @@
 
     <!-- Settings · accounts -->
     <string name="ac_connected">connected</string>
+    <string name="login_finishing">connected ✓ · getting the account name…</string>
     <string name="ac_not_connected">not connected</string>
     <string name="ac_remove">[remove]</string>
     <string name="ac_connect">[connect]</string>

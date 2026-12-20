@@ -205,6 +205,11 @@ object Downloads {
         scope.launch { checkAccount(platform) }
     }
 
+    /** The account name the login page told. */
+    internal fun nameAccount(platform: Platform, username: String) {
+        vault.update(platform) { copy(username = username, expired = false) }
+    }
+
     /** Looks whether the sessions still work, for the settings. */
     fun checkAccounts() {
         scope.launch { accounts.value.keys.forEach(::checkAccount) }
