@@ -1,4 +1,4 @@
-package com.burock.doco
+package com.burock.doco.engine
 
 import org.junit.After
 import org.junit.Assert.assertEquals
