@@ -46,13 +46,26 @@ class InstagramLoginActivity : ComponentActivity() {
         if (done || cookies["sessionid"].isNullOrEmpty()) return
         done = true
         CookieVault(this).save(cookies)
-        // WebView keeps its own copy unencrypted, so it is wiped right away.
-        manager.removeAllCookies { manager.flush() }
-        WebStorage.getInstance().deleteAllData()
-        web.clearCache(true)
+        web.stopLoading()
+        wipe()
         AppLog.add("Instagram: signed in, ${cookies.size} cookies kept encrypted")
         setResult(RESULT_OK)
         finish()
+    }
+
+    override fun onDestroy() {
+        if (isFinishing) web.clearCache(true)
+        web.destroy()
+        // Once more without the page: until it is gone, it can still write cookies.
+        if (isFinishing) wipe()
+        super.onDestroy()
+    }
+
+    /** WebView keeps its own copy of the session unencrypted, so nothing of it stays. */
+    private fun wipe() {
+        val manager = CookieManager.getInstance()
+        manager.removeAllCookies { manager.flush() }
+        WebStorage.getInstance().deleteAllData()
     }
 
     private companion object {
