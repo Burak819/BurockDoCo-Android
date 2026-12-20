@@ -43,8 +43,8 @@ val fetchWheels = tasks.register<FetchWheels>("fetchWheels") {
 }
 
 // The app ships for arm64 phones only. The PC emulator cannot run its arm64 programs, so
-// `-Pemulator` builds a local-only x86_64 copy for testing there.
-val abi = if (providers.gradleProperty("emulator").isPresent) "x86_64" else "arm64-v8a"
+// `-Pemulator` turns the debug build into an x86_64 copy for testing there.
+val debugAbi = if (providers.gradleProperty("emulator").isPresent) "x86_64" else "arm64-v8a"
 
 android {
     namespace = "com.burock.doco"
@@ -52,17 +52,21 @@ android {
         version = release(37) { minorApiLevel = 2 }
     }
     defaultConfig {
-        // The real app will be com.burock.doco; this trial must be able to sit next to it.
-        applicationId = "com.burock.doco.deneme"
+        applicationId = "com.burock.doco"
         minSdk = 29
         targetSdk = 37
         versionCode = 1
-        versionName = "0.1-deneme"
-        ndk { abiFilters += abi }
+        versionName = "0.1.0"
     }
     buildTypes {
+        debug {
+            // Can sit next to the signed app later.
+            applicationIdSuffix = ".debug"
+            ndk { abiFilters += debugAbi }
+        }
         release {
-            // Unsigned; only built to see how small the real app can get.
+            // Unsigned until the real signing key exists.
+            ndk { abiFilters += "arm64-v8a" }
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
@@ -70,7 +74,11 @@ android {
     }
     buildFeatures {
         compose = true
-        buildConfig = true
+    }
+    androidResources {
+        // Lists Turkish and English on Android's own "app language" page.
+        generateLocaleConfig = true
+        localeFilters += listOf("en", "tr")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -94,9 +102,13 @@ androidComponents {
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
-    implementation("androidx.compose.material3:material3")
+    implementation("androidx.compose.foundation:foundation")
     implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.appcompat:appcompat:1.8.0")
     implementation("androidx.core:core-ktx:1.20.0")
+    implementation("androidx.core:core-splashscreen:1.2.0")
+    implementation("androidx.datastore:datastore-preferences:1.3.0")
+    implementation("androidx.window:window-core:1.5.1")
     // Only native files and the yt-dlp file are used, so their Android UI dependencies stay out.
     implementation("io.github.deniscerri:ytdlnis_packages.python:3.14.10-1") { isTransitive = false }
     implementation("io.github.deniscerri:ytdlnis_packages.ffmpeg:9.0.2-1") { isTransitive = false }

@@ -1,4 +1,4 @@
-package com.burock.doco
+package com.burock.doco.engine
 
 import android.app.Notification
 import android.app.NotificationChannel
@@ -14,6 +14,7 @@ import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import com.burock.doco.R
 import java.io.File
 import java.time.LocalTime
 import java.util.concurrent.Executors
@@ -42,7 +43,7 @@ class JobService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        val channel = NotificationChannel(CHANNEL, "İndirmeler", NotificationManager.IMPORTANCE_LOW)
+        val channel = NotificationChannel(CHANNEL, getString(R.string.channel_downloads), NotificationManager.IMPORTANCE_LOW)
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         // A line every 10 s shows afterwards whether the download slept while the screen was off.
         watcher.scheduleWithFixedDelay({ runCatching(::heartbeat) }, 10, 10, TimeUnit.SECONDS)
@@ -95,7 +96,9 @@ class JobService : Service() {
     }
 
     private fun notification(): Notification {
-        val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        // The launcher entry, so the engine needs to know nothing about the screens.
+        val open = packageManager.getLaunchIntentForPackage(packageName)
+            ?.let { PendingIntent.getActivity(this, 0, it, PendingIntent.FLAG_IMMUTABLE) }
         val stop = PendingIntent.getService(this, 1, Intent(this, JobService::class.java), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
@@ -105,7 +108,7 @@ class JobService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            .addAction(0, "Durdur", stop)
+            .addAction(0, getString(R.string.action_stop), stop)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }

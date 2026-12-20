@@ -1,0 +1,13 @@
+<resources>
+    <!-- Only what Android needs before Compose draws; every other color comes from ui/Themes.kt. -->
+    <style name="Theme.Doco" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/icon_background</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
+
+    <style name="Theme.Doco.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/icon_background</item>
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="postSplashScreenTheme">@style/Theme.Doco</item>
+    </style>
+</resources>

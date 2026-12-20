@@ -1,4 +1,4 @@
-package com.burock.doco
+package com.burock.doco.engine
 
 import android.content.Context
 import com.deniscerri.ytdl.python.library.R as PythonR
@@ -32,8 +32,6 @@ class Toolbox(private val context: Context) {
         val installed = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime.toString()
         val stamp = File(base, ".installed")
         if (stamp.exists() && stamp.readText() == installed) return@synchronized
-        // Left behind by the earlier youtubedl-android build.
-        File(context.noBackupFilesDir, "youtubedl-android").deleteRecursively()
         File(base, "python").deleteRecursively()
         site.deleteRecursively()
         unzip(File(bin, "libpython.zip.so").inputStream(), File(base, "python"))

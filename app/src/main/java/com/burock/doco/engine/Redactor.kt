@@ -1,4 +1,4 @@
-package com.burock.doco
+package com.burock.doco.engine
 
 /** Removes session cookies from any text before it reaches the screen or a file. */
 object Redactor {
