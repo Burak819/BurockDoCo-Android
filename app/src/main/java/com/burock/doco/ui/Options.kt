@@ -42,6 +42,12 @@ data class Options(
         if (!info.isPost || takesPostSound(info)) null
         else info.items.filter { it.index !in skipped && canTake(it) }.map { it.index }
 
+    /** False if only photos of a post are chosen: quality and format say nothing then. */
+    fun takesVideo(info: MediaInfo): Boolean {
+        val chosen = chosenItems(info) ?: return !audio
+        return !audio && info.items.any { it.isVideo && it.index in chosen }
+    }
+
     /** "Sound" takes videos only, and GIFs have none. */
     fun canTake(item: PostItem) = !audio || item.isVideo && !item.isGif
 
@@ -49,7 +55,7 @@ data class Options(
     fun takesPostSound(info: MediaInfo) = audio && info.postAudio && info.items.none { it.isVideo && !it.isGif }
 
     fun toRequest(info: MediaInfo, url: String = info.url): Request {
-        val video = !audio && info.compatible.isNotEmpty()
+        val video = takesVideo(info) && info.compatible.isNotEmpty()
         val chosen = chosenItems(info)
         return Request(
             url = url, platform = info.platform, audio = audio,
@@ -80,3 +86,9 @@ fun qualityLabel(context: Context, request: Request): String? = when {
 
 fun formatLabel(context: Context, format: AudioFormat) =
     if (format == AudioFormat.ORIGINAL) context.getString(R.string.audio_original) else format.name
+
+/** Instagram and X give the whole text of a post as its title. */
+fun shortTitle(title: String): String {
+    val line = title.split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+    return if (line.codePointCount(0, line.length) <= 80) line else line.substring(0, line.offsetByCodePoints(0, 79)).trimEnd() + "…"
+}

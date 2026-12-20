@@ -114,4 +114,23 @@ class OptionsTest {
         assertFalse("a" in links)
         assertEquals(50, links.links.size)
     }
+
+    @Test
+    fun longPostTextsBecomeShortTitles() {
+        assertEquals("Big Buck Bunny", shortTitle("Big Buck Bunny"))
+        assertEquals("a b c", shortTitle(" a\n\nb   c "))
+        val short = shortTitle("😀".repeat(200))
+        assertEquals("😀".repeat(79) + "…", short)
+    }
+
+    @Test
+    fun photosAloneHaveNoQuality() {
+        val post = video.copy(platform = Platform.INSTAGRAM, items = listOf(item(1, false), item(2, true)))
+        assertEquals(1080, Options(tier = 1080).toRequest(post).quality)
+        val photo = Options(tier = 1080, skipped = setOf(2))
+        assertFalse(photo.takesVideo(post))
+        assertEquals(0, photo.toRequest(post).quality)
+        assertEquals(listOf(1), photo.toRequest(post).items)
+        assertTrue(Options().takesVideo(video))
+    }
 }

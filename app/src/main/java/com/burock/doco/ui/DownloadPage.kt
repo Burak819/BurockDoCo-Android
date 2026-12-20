@@ -257,7 +257,7 @@ private fun AddedCard(title: String, quality: String?) {
     val c = LocalDocoColors.current
     val text = buildAnnotatedString {
         append("> ${stringResource(R.string.added)}\n")
-        withStyle(SpanStyle(c.text)) { append(listOfNotNull(title, quality).joinToString(" · ")) }
+        withStyle(SpanStyle(c.text)) { append(listOfNotNull(shortTitle(title), quality).joinToString(" · ")) }
         append("\n> ${stringResource(R.string.added_note)}")
     }
     BasicText(text, Modifier.fillMaxWidth().border(1.dp, c.border2).padding(14.dp, 12.dp), docoStyle(c.muted, 12, lineHeight = 20.sp))
@@ -602,7 +602,7 @@ private fun DownloadFooter(info: MediaInfo, options: Options, layout: Layout, mo
 private fun saveNote(info: MediaInfo, options: Options): String {
     val context = LocalContext.current
     val best = options.best || options.mustBeBest(info)
-    val quality = (if (best) info.best else info.compatible).find { it.tier == options.tier }?.takeIf { !options.audio }
+    val quality = (if (best) info.best else info.compatible).find { it.tier == options.tier }?.takeIf { options.takesVideo(info) }
     val chosen = options.chosenItems(info)
     val kinds = if (options.audio) listOf(MediaKind.AUDIO)
     else info.items.filter { chosen == null || it.index in chosen }.map { if (it.isVideo) MediaKind.VIDEO else MediaKind.PHOTO }
