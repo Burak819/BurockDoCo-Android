@@ -14,13 +14,14 @@ import androidx.core.view.WindowInsetsCompat
 /** The user signs in on Instagram's own page; only the resulting cookies are kept, encrypted. */
 class InstagramLoginActivity : ComponentActivity() {
     private var done = false
+    private lateinit var web: WebView
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Keeps the password out of screenshots and the recent apps list.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        val web = WebView(this)
+        web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
         web.webViewClient = object : WebViewClient() {
@@ -48,7 +49,9 @@ class InstagramLoginActivity : ComponentActivity() {
         // WebView keeps its own copy unencrypted, so it is wiped right away.
         manager.removeAllCookies { manager.flush() }
         WebStorage.getInstance().deleteAllData()
-        AppLog.add("Instagram: giriş yapıldı, ${cookies.size} çerez şifreli saklandı")
+        web.clearCache(true)
+        AppLog.add("Instagram: signed in, ${cookies.size} cookies kept encrypted")
+        setResult(RESULT_OK)
         finish()
     }
 

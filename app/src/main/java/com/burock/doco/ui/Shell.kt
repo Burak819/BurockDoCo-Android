@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
@@ -31,6 +32,7 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,20 +42,26 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.WindowSizeClass.Companion.HEIGHT_DP_MEDIUM_LOWER_BOUND
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_EXPANDED_LOWER_BOUND
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_MEDIUM_LOWER_BOUND
 import androidx.window.core.layout.computeWindowSizeClass
 import com.burock.doco.R
+import com.burock.doco.engine.DownloadJob
+import com.burock.doco.engine.Downloads
+import com.burock.doco.engine.JobState
 
 // ------------------------------------------------------------------ the three layouts
 
@@ -110,15 +118,22 @@ private val Page.tab get() = if (this == Page.CUSTOM_THEME) Tab.SETTINGS else Ta
 // ------------------------------------------------------------------ the app
 
 @Composable
-fun DocoApp(model: AppViewModel) {
+fun DocoApp(model: AppViewModel, download: DownloadModel) {
     val appearance by model.appearance.collectAsState()
     val systemDark = isSystemInDarkTheme()
     val active = appearance.activeTheme(systemDark)
     DocoTheme(remember(active, appearance.custom) { themeBase(active, appearance.custom) }) {
+        val accent = LocalDocoColors.current.accent.toArgb()
+        LaunchedEffect(accent) { Downloads.setNotificationColor(accent) }
         val window = LocalWindowInfo.current.containerDpSize
         val layout = layoutFor(window.width.value, window.height.value)
         var page by rememberSaveable { mutableStateOf(Page.DOWNLOAD) }
         var picking by rememberSaveable { mutableStateOf<ColorRole?>(null) }
+        var queueOpen by rememberSaveable { mutableStateOf(false) }
+        var helping by rememberSaveable { mutableStateOf(false) }
+        val jobs by Downloads.queue.jobs.collectAsState()
+        val seenAt by download.queueSeenAt.collectAsState()
+        val link by download.link.collectAsState()
         val pages = rememberSaveableStateHolder()
 
         fun cancelPicking() {
@@ -131,16 +146,39 @@ fun DocoApp(model: AppViewModel) {
             // Settings come back where they were left; the custom theme page always opens at its top.
             if (page == Page.CUSTOM_THEME) pages.removeState(page)
             page = next
+            queueOpen = false
         }
+        LaunchedEffect(Unit) { download.open.collect { open(Page.DOWNLOAD) } }
         BackHandler(page != Page.DOWNLOAD) { open(if (page == Page.CUSTOM_THEME) Page.SETTINGS else Page.DOWNLOAD) }
         BackHandler(picking != null) { cancelPicking() }
+        BackHandler(queueOpen) { queueOpen = false }
+        BackHandler(helping) { helping = false }
 
-        Frame(layout, page, ::open) {
-            Box(if (picking == null) Modifier else Modifier.clearAndSetSemantics {}) {
+        // Beside the page where there is room for both; next to the choices for a link there is none on a phone.
+        val aside = page == Page.DOWNLOAD && when (layout) {
+            Layout.NARROW -> false
+            Layout.MEDIUM -> jobs.isNotEmpty() && link.isEmpty() && window.width >= (128 + 250).dp + 340.dp * fontScale()
+            Layout.WIDE -> true
+        }
+        val queueVisible = aside || queueOpen
+        val finished = jobs.count { it.state == JobState.DONE }
+        LaunchedEffect(queueVisible, finished) { if (queueVisible) download.queueSeen() }
+        val strip: (@Composable () -> Unit)? = if (queueVisible || picking != null || !hasNews(jobs, seenAt)) null else ({
+            QueueStrip(jobs, seenAt) { if (layout == Layout.WIDE) open(Page.DOWNLOAD) else queueOpen = true }
+        })
+
+        Frame(
+            layout, page, ::open, strip,
+            aside = if (aside) ({ QueueAside(jobs, layout) { helping = true } }) else null,
+        ) {
+            Box(if (picking == null && !queueOpen && !helping) Modifier else Modifier.clearAndSetSemantics {}) {
                 pages.SaveableStateProvider(page) {
-                    PageFrame(page, layout) {
+                    PageFrame(
+                        page, layout, withPrompt = page != Page.DOWNLOAD || !compact(layout, link),
+                        footer = if (page == Page.DOWNLOAD) downloadFooter(download, layout) else null,
+                    ) {
                         when (page) {
-                            Page.DOWNLOAD -> CursorTitle("BUROCK_DOCO", layout.pick(26, 24, 30))
+                            Page.DOWNLOAD -> DownloadPage(download, layout)
                             Page.HISTORY, Page.TOOLS -> PageTitle(stringResource(page.tab.label), layout.pick(22, 20, 30))
                             Page.SETTINGS -> SettingsPage(appearance, systemDark, layout, model::update) { open(Page.CUSTOM_THEME) }
                             Page.CUSTOM_THEME -> CustomThemePage(
@@ -150,9 +188,16 @@ fun DocoApp(model: AppViewModel) {
                     }
                 }
             }
+            val centered = minOf(window.width, window.height) >= 600.dp
+            if (queueOpen) OverlayPanel(
+                queueTitle(jobs), if (layout == Layout.NARROW) Place.BOTTOM else Place.RIGHT, { queueOpen = false }, handle = layout == Layout.NARROW,
+            ) { _, _ ->
+                if (jobs.isEmpty()) QueueEmpty() else QueueList(jobs) { helping = true }
+            }
+            if (helping) BatteryHelp(centered) { helping = false }
             picking?.let { role ->
                 ColorPicker(
-                    role, appearance.custom, centered = minOf(window.width, window.height) >= 600.dp,
+                    role, appearance.custom, centered,
                     onPreview = model::preview, onCancel = ::cancelPicking,
                     onSelect = {
                         model.keepPreview()
@@ -166,7 +211,10 @@ fun DocoApp(model: AppViewModel) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun Frame(layout: Layout, page: Page, open: (Page) -> Unit, content: @Composable () -> Unit) {
+private fun Frame(
+    layout: Layout, page: Page, open: (Page) -> Unit,
+    strip: (@Composable () -> Unit)?, aside: (@Composable () -> Unit)?, content: @Composable () -> Unit,
+) {
     val c = LocalDocoColors.current
     val safe = WindowInsets.safeDrawing
     val window = Modifier.fillMaxSize().background(c.bg)
@@ -175,6 +223,7 @@ private fun Frame(layout: Layout, page: Page, open: (Page) -> Unit, content: @Co
             Box(Modifier.weight(1f).windowInsetsPadding(safe.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) { content() }
             // The keyboard takes their place.
             if (!WindowInsets.isImeVisible) {
+                strip?.invoke()
                 Rule()
                 Row(Modifier.windowInsetsPadding(safe.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)).tabGroup()) {
                     Tab.entries.forEach { TabItem(it, page, open, Modifier.weight(1f), horizontal = 3, center = true) }
@@ -195,11 +244,17 @@ private fun Frame(layout: Layout, page: Page, open: (Page) -> Unit, content: @Co
                 }
             }
             Box(Modifier.width(1.dp).fillMaxHeight().background(c.border))
-            Box(Modifier.weight(1f).windowInsetsPadding(safe.only(WindowInsetsSides.End + WindowInsetsSides.Vertical))) { content() }
+            Row(Modifier.weight(1f).windowInsetsPadding(safe.only(WindowInsetsSides.End + WindowInsetsSides.Vertical))) {
+                Column(Modifier.weight(1f)) {
+                    Box(Modifier.weight(1f)) { content() }
+                    if (!WindowInsets.isImeVisible) strip?.invoke()
+                }
+                aside?.invoke()
+            }
         }
 
         Layout.WIDE -> Column(window.windowInsetsPadding(safe)) {
-            Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 20.dp), Alignment.CenterStart) { Prompt(page, 13) }
+            Box(Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 20.dp), Alignment.CenterStart) { Prompt(page, 13, true) }
             Rule()
             Row(Modifier.height(IntrinsicSize.Min).tabGroup()) {
                 Tab.entries.forEach {
@@ -208,10 +263,33 @@ private fun Frame(layout: Layout, page: Page, open: (Page) -> Unit, content: @Co
                 }
             }
             Rule()
-            Box(Modifier.weight(1f).fillMaxWidth()) { content() }
+            Row(Modifier.weight(1f).fillMaxWidth()) {
+                Box(Modifier.weight(1f).fillMaxHeight()) { content() }
+                aside?.invoke()
+            }
+            strip?.invoke()
         }
     }
 }
+
+/** The queue beside the page. */
+@Composable
+private fun QueueAside(jobs: List<DownloadJob>, layout: Layout, onHelp: () -> Unit) {
+    val wide = layout == Layout.WIDE
+    Box(Modifier.width(1.dp).fillMaxHeight().background(LocalDocoColors.current.border))
+    Column(
+        Modifier.width(if (wide) 320.dp else 250.dp).fillMaxHeight()
+            .then(if (wide) Modifier.padding(22.dp, 48.dp, 22.dp, 20.dp) else Modifier.padding(14.dp, 10.dp)),
+        Arrangement.spacedBy(if (wide) 14.dp else 4.dp),
+    ) {
+        DocoText(queueTitle(jobs), Modifier.semantics { heading() }, size = if (wide) 13 else 12, weight = FontWeight.ExtraBold)
+        Box(Modifier.weight(1f).verticalScroll(rememberScrollState())) { if (jobs.isEmpty()) QueueEmpty() else QueueList(jobs, onHelp) }
+        if (wide) LastDownload(12)
+    }
+}
+
+@Composable
+private fun QueueEmpty() = DocoText(stringResource(R.string.queue_empty), color = LocalDocoColors.current.muted, lineHeight = 21.sp)
 
 @Composable
 private fun Modifier.tabGroup(): Modifier {
@@ -238,23 +316,31 @@ private fun TabItem(
     }
 }
 
-/** burock@doco:~/ayarlar$ */
+/** burock@doco:~/ayarlar$, and on the download page "yt-dlp ✓" at the other end */
 @Composable
-private fun Prompt(page: Page, size: Int) =
+private fun Prompt(page: Page, size: Int, withVersion: Boolean = false) = FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) {
     DocoText("burock@doco:~/${stringResource(page.path)}$", color = LocalDocoColors.current.dim, size = size)
+    if (page == Page.DOWNLOAD) YtDlpMark(size, withVersion)
+}
 
+/** [footer] stays in sight below the scrolling [content]. */
 @Composable
-private fun PageFrame(page: Page, layout: Layout, content: @Composable ColumnScope.() -> Unit) =
-    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Alignment.TopCenter) {
+private fun PageFrame(
+    page: Page, layout: Layout, withPrompt: Boolean, footer: (@Composable () -> Unit)?, content: @Composable ColumnScope.() -> Unit,
+) = Column(Modifier.fillMaxSize()) {
+    val sides = layout.pick(16, 18, 40).dp
+    val width = Modifier.widthIn(max = 820.dp).fillMaxWidth()
+    Box(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), Alignment.TopCenter) {
+        val bottom = if (footer == null) layout.pick(18, 14, 28) else 8
         Column(
-            layout.pick(
-                Modifier.padding(16.dp, 18.dp),
-                Modifier.padding(18.dp, 14.dp),
-                Modifier.padding(40.dp, 48.dp, 40.dp, 28.dp).widthIn(max = 820.dp),
-            ).fillMaxWidth(),
+            Modifier.padding(sides, layout.pick(18, 14, 48).dp, sides, bottom.dp).then(if (layout == Layout.WIDE) width else Modifier.fillMaxWidth()),
             Arrangement.spacedBy(layout.pick(16, 12, 20).dp),
         ) {
-            if (layout != Layout.WIDE) Prompt(page, 11)
+            if (layout != Layout.WIDE && withPrompt) Prompt(page, 11)
             content()
         }
     }
+    if (footer != null) Box(Modifier.fillMaxWidth().padding(sides, 6.dp, sides, layout.pick(14, 10, 28).dp), Alignment.TopCenter) {
+        Box(if (layout == Layout.WIDE) width else Modifier.fillMaxWidth()) { footer() }
+    }
+}

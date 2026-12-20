@@ -69,5 +69,171 @@
     <string name="picker_hue">ton</string>
     <string name="picker_note">kaydırdıkça arkadaki uygulama canlı değişir</string>
     <string name="channel_downloads">İndirmeler</string>
-    <string name="action_stop">Durdur</string>
+
+    <!-- Errors of the engine. %1$s is the site. -->
+    <string name="err_invalid_url">Bu bir linke benzemiyor. Videonun linkini kopyalayıp yapıştır.</string>
+    <string name="err_unsupported">Bu link desteklenmiyor. YouTube, Instagram, Facebook, X ya da TikTok linki yapıştır.</string>
+    <string name="err_session_expired">%1$s oturumun sona ermiş, tekrar bağlan.</string>
+    <string name="err_withheld_story">Instagram bu hikâyeyi şu an vermiyor, daha sonra tekrar dene.</string>
+    <string name="err_withheld_post">Instagram bu gönderiyi şu an vermiyor, daha sonra tekrar dene.</string>
+    <string name="err_private">Bu video gizli; sahibi izin vermedikçe indirilemez.</string>
+    <string name="err_private_account">Bu video gizli, %1$s hesabını bağlaman gerekiyor.</string>
+    <string name="err_age_restricted">Bu video yaş sınırlı. İndirmek için giriş yapılmış bir hesap gerekiyor.</string>
+    <string name="err_bot_check">YouTube bu bağlantıdan gelen isteği geçici olarak engelledi. Biraz bekleyip tekrar dene.</string>
+    <string name="err_login_required">%1$s bu içerik için giriş istiyor.</string>
+    <string name="err_login_required_account">%1$s bu içeriği göstermek için giriş istiyor. %1$s hesabını bağla.</string>
+    <string name="err_geo_blocked">Bu video bulunduğun ülkede kullanılamıyor.</string>
+    <string name="err_live">Canlı yayınlar ve henüz başlamamış yayınlar indirilemiyor.</string>
+    <string name="err_no_video">Bu gönderide indirilebilir bir video bulunamadı.</string>
+    <string name="err_no_media">Bu gönderide indirilebilir bir video ya da fotoğraf bulunamadı.</string>
+    <string name="err_no_post">Bu gönderi okunamadı. Linkin doğru ve gönderinin herkese açık olduğundan emin ol.</string>
+    <string name="err_no_audio">Bu videoda ses yok.</string>
+    <string name="err_no_audio_in_items">Seçtiğin öğelerde ses yok. Fotoğraflar ve GIF\'ler ses olarak indirilemez.</string>
+    <string name="err_unavailable">Video bulunamadı. Silinmiş ya da kaldırılmış olabilir.</string>
+    <string name="err_rate_limited">%1$s çok fazla istek aldığını söylüyor. Birkaç dakika bekleyip tekrar dene.</string>
+    <string name="err_forbidden">%1$s indirmeye izin vermedi. Biraz sonra tekrar dene.</string>
+    <string name="err_format_unavailable">İstenen kalite bu video için bulunamadı.</string>
+    <string name="err_network">İnternet bağlantısı kurulamadı. Bağlantını kontrol edip tekrar dene.</string>
+    <string name="err_disk_full">Telefonda yeterli boş yer yok.</string>
+    <string name="err_download_failed">İndirme başarısız oldu. Linki kontrol edip tekrar dene.</string>
+    <string name="err_convert_failed">Dosya dönüştürülemedi.</string>
+    <string name="err_save_failed">Dosya kaydedilemedi.</string>
+    <string name="err_internal">Beklenmeyen bir sorun oluştu.</string>
+    <string name="err_site">Site</string>
+
+    <!-- Downloads: states, numbers and buttons, on screen and in the notification -->
+    <string name="state_queued">sırada</string>
+    <string name="state_preparing">hazırlanıyor…</string>
+    <string name="state_downloading">indiriliyor</string>
+    <string name="state_converting">dönüştürülüyor</string>
+    <string name="state_saving">kaydediliyor</string>
+    <string name="state_paused">duraklatıldı</string>
+    <string name="state_interrupted">kesildi</string>
+    <string name="state_done">bitti</string>
+    <string name="state_failed">hata</string>
+    <string name="why_background">telefon arka planı kısıtladı</string>
+    <string name="why_time_limit">günlük arka plan süresi doldu</string>
+    <string name="why_reboot">telefon yeniden başladı</string>
+    <string name="why_closed">uygulama kapandı</string>
+    <string name="why_network">internet bağlantısı koptu</string>
+    <string name="percent">%%%1$d</string>
+    <string name="per_second">%1$s/sn</string>
+    <string name="time_left">%1$s kaldı</string>
+    <string name="action_pause">DURAKLAT</string>
+    <string name="action_cancel">İPTAL</string>
+    <string name="action_resume">DEVAM ET</string>
+    <string name="subtitle_turkish">Türkçe</string>
+    <string name="subtitle_english">İngilizce</string>
+    <string name="subtitle_auto">%1$s (otomatik)</string>
+    <plurals name="more_waiting">
+        <item quantity="one">+%d iş daha</item>
+        <item quantity="other">+%d iş daha</item>
+    </plurals>
+    <plurals name="files_downloaded">
+        <item quantity="one">%d dosya indirildi</item>
+        <item quantity="other">%d dosya indirildi</item>
+    </plurals>
+    <plurals name="downloads_failed">
+        <item quantity="one">%d indirme başarısız</item>
+        <item quantity="other">%d indirme başarısız</item>
+    </plurals>
+
+    <!-- Download screen -->
+    <string name="paste">YAPIŞTIR</string>
+    <string name="link_label">Video linki</string>
+    <string name="link_clear">Linki temizle</string>
+    <string name="clipboard_empty">Pano boş.</string>
+    <string name="clipboard_link">panoda bir link var</string>
+    <string name="clipboard_use">[KULLAN]</string>
+    <string name="share_hint">> ya da YouTube, Instagram, TikTok\n\u0020\u0020uygulamasında Paylaş › Burock DoCo</string>
+    <string name="last_download">son: %1$s</string>
+    <string name="added">kuyruğa eklendi:</string>
+    <string name="added_note">ekranı kapatabilirsin, indirme sürer.</string>
+    <string name="youtube_waits">YouTube bu adımda 10 sn kadar bekletebilir</string>
+    <string name="try_again">tekrar dene</string>
+    <string name="connect_instagram">Instagram\'ı bağla</string>
+    <string name="ytdlp_checking">yt-dlp denetleniyor</string>
+    <string name="ytdlp_current">yt-dlp güncel</string>
+    <string name="ytdlp_old">yt-dlp güncellenemedi</string>
+    <string name="ytdlp_note">yt-dlp güncellenemedi (sürüm %1$s). indirme yine çalışır; uygulama bir sonraki açılışta tekrar dener.</string>
+    <string name="kind">tür</string>
+    <string name="kind_video">video</string>
+    <string name="kind_audio">ses</string>
+    <string name="photo">foto</string>
+    <string name="quality">kalite</string>
+    <string name="bitrate">kalite (kbps)</string>
+    <string name="format">biçim</string>
+    <string name="extra">ekstra</string>
+    <string name="compatible">uyumlu</string>
+    <string name="compatible_long">uyumlu (H.264) · her yerde açılır</string>
+    <string name="best">en iyi</string>
+    <string name="best_long">en iyi kalite (AV1/VP9)</string>
+    <string name="compatible_middle">uyumlu (H.264)</string>
+    <string name="best_middle">en iyi (AV1/VP9)</string>
+    <string name="only_best">bu kalite yalnızca AV1/VP9 olarak var</string>
+    <string name="compatible_is">biçim: uyumlu = H.264</string>
+    <string name="will_convert">dönüştürülecek, daha uzun sürer</string>
+    <string name="remove_audio">sesi kaldır</string>
+    <string name="subtitles">altyazı</string>
+    <string name="subtitles_off">kapalı</string>
+    <string name="subtitles_tr_en">Türkçe, yoksa İngilizce</string>
+    <string name="subtitles_are">altyazı: %1$s</string>
+    <string name="audio_is">ses: %1$s</string>
+    <string name="audio_original">orijinal</string>
+    <string name="fact_site">kaynak</string>
+    <string name="fact_length">süre</string>
+    <string name="fact_content">içerik</string>
+    <string name="items">öğeler</string>
+    <string name="items_all">[tümü]</string>
+    <string name="items_none">[hiçbiri]</string>
+    <plurals name="languages">
+        <item quantity="one">%d dil</item>
+        <item quantity="other">%d dil</item>
+    </plurals>
+    <plurals name="photos">
+        <item quantity="one">%d foto</item>
+        <item quantity="other">%d foto</item>
+    </plurals>
+    <plurals name="videos">
+        <item quantity="one">%d video</item>
+        <item quantity="other">%d video</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%d öğe</item>
+        <item quantity="other">%d öğe</item>
+    </plurals>
+
+    <!-- Queue -->
+    <string name="queue">kuyruk</string>
+    <string name="queue_open">[kuyruk]</string>
+    <string name="queue_empty">henüz indirme yok. bir link yapıştırıp İNDİR\'e bas.</string>
+    <string name="queue_clear">[bitenleri temizle]</string>
+    <string name="queue_pause">duraklat</string>
+    <string name="queue_cancel">iptal</string>
+    <string name="queue_resume">kaldığı yerden devam</string>
+    <string name="queue_help">nasıl düzeltirim?</string>
+    <string name="queue_show">[aç]</string>
+    <string name="file_gone">Dosya artık yerinde değil.</string>
+    <string name="file_no_app">Telefonda bu dosyayı açan bir uygulama yok.</string>
+    <string name="battery_title">-- pil kısıtlaması --</string>
+    <string name="battery_why">Telefon, ekran kapalıyken pil için uygulamayı ya da internetini durdurabiliyor. Burock DoCo için kısıtlamayı kaldırırsan uzun indirmeler yarıda kalmaz.</string>
+    <string name="battery_free">✓ şu an kısıtlama yok</string>
+    <string name="battery_xiaomi">Xiaomi\'de açılan sayfada:</string>
+    <string name="battery_saver">Pil tasarrufu (önerilen)</string>
+    <string name="battery_no_limit">Kısıtlama yok  ← bunu seç</string>
+    <string name="battery_restrict">Arka plan uygulamalarını kısıtla</string>
+    <string name="battery_allow">Açılan pencerede \"İzin ver\"i seç.</string>
+    <string name="battery_open">[ PİL AYARLARI ]</string>
+    <plurals name="jobs">
+        <item quantity="one">%d iş</item>
+        <item quantity="other">%d iş</item>
+    </plurals>
+    <plurals name="files">
+        <item quantity="one">%d dosya</item>
+        <item quantity="other">%d dosya</item>
+    </plurals>
+    <plurals name="items_failed">
+        <item quantity="one">%d öğe indirilemedi</item>
+        <item quantity="other">%d öğe indirilemedi</item>
+    </plurals>
 </resources>

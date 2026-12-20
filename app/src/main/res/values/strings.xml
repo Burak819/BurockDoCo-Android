@@ -70,5 +70,171 @@
     <string name="picker_hue">hue</string>
     <string name="picker_note">the app behind changes live as you drag</string>
     <string name="channel_downloads">Downloads</string>
-    <string name="action_stop">Stop</string>
+
+    <!-- Errors of the engine. %1$s is the site. -->
+    <string name="err_invalid_url">This does not look like a link. Copy the link of the video and paste it.</string>
+    <string name="err_unsupported">This link is not supported. Paste a YouTube, Instagram, Facebook, X or TikTok link.</string>
+    <string name="err_session_expired">Your %1$s session has expired; connect again.</string>
+    <string name="err_withheld_story">Instagram is not providing this story right now; try again later.</string>
+    <string name="err_withheld_post">Instagram is not providing this post right now; try again later.</string>
+    <string name="err_private">This video is private; it cannot be downloaded unless its owner allows it.</string>
+    <string name="err_private_account">This video is private; you need to connect your %1$s account.</string>
+    <string name="err_age_restricted">This video is age-restricted. A signed-in account is needed to download it.</string>
+    <string name="err_bot_check">YouTube has temporarily blocked requests from this connection. Wait a little and try again.</string>
+    <string name="err_login_required">%1$s requires signing in for this content.</string>
+    <string name="err_login_required_account">%1$s requires signing in to show this content. Connect your %1$s account.</string>
+    <string name="err_geo_blocked">This video is not available in your country.</string>
+    <string name="err_live">Live streams and streams that have not started yet cannot be downloaded.</string>
+    <string name="err_no_video">No downloadable video was found in this post.</string>
+    <string name="err_no_media">No downloadable video or photo was found in this post.</string>
+    <string name="err_no_post">This post could not be read. Make sure the link is right and the post is public.</string>
+    <string name="err_no_audio">This video has no sound.</string>
+    <string name="err_no_audio_in_items">The items you chose have no sound. Photos and GIFs cannot be downloaded as audio.</string>
+    <string name="err_unavailable">Video not found. It may have been deleted or removed.</string>
+    <string name="err_rate_limited">%1$s says it received too many requests. Wait a few minutes and try again.</string>
+    <string name="err_forbidden">%1$s did not allow the download. Try again later.</string>
+    <string name="err_format_unavailable">The requested quality is not available for this video.</string>
+    <string name="err_network">Could not connect to the internet. Check your connection and try again.</string>
+    <string name="err_disk_full">There is not enough free space on the phone.</string>
+    <string name="err_download_failed">The download failed. Check the link and try again.</string>
+    <string name="err_convert_failed">The file could not be converted.</string>
+    <string name="err_save_failed">Could not save the file.</string>
+    <string name="err_internal">Something unexpected went wrong.</string>
+    <string name="err_site">The site</string>
+
+    <!-- Downloads: states, numbers and buttons, on screen and in the notification -->
+    <string name="state_queued">waiting</string>
+    <string name="state_preparing">preparing…</string>
+    <string name="state_downloading">downloading</string>
+    <string name="state_converting">converting</string>
+    <string name="state_saving">saving</string>
+    <string name="state_paused">paused</string>
+    <string name="state_interrupted">interrupted</string>
+    <string name="state_done">done</string>
+    <string name="state_failed">error</string>
+    <string name="why_background">the phone restricted background activity</string>
+    <string name="why_time_limit">today\'s background time is used up</string>
+    <string name="why_reboot">the phone was restarted</string>
+    <string name="why_closed">the app was closed</string>
+    <string name="why_network">the internet connection was lost</string>
+    <string name="percent">%1$d%%</string>
+    <string name="per_second">%1$s/s</string>
+    <string name="time_left">%1$s left</string>
+    <string name="action_pause">PAUSE</string>
+    <string name="action_cancel">CANCEL</string>
+    <string name="action_resume">RESUME</string>
+    <string name="subtitle_turkish">Turkish</string>
+    <string name="subtitle_english">English</string>
+    <string name="subtitle_auto">%1$s (auto-generated)</string>
+    <plurals name="more_waiting">
+        <item quantity="one">+%d more</item>
+        <item quantity="other">+%d more</item>
+    </plurals>
+    <plurals name="files_downloaded">
+        <item quantity="one">%d file downloaded</item>
+        <item quantity="other">%d files downloaded</item>
+    </plurals>
+    <plurals name="downloads_failed">
+        <item quantity="one">%d download failed</item>
+        <item quantity="other">%d downloads failed</item>
+    </plurals>
+
+    <!-- Download screen -->
+    <string name="paste">PASTE</string>
+    <string name="link_label">Video link</string>
+    <string name="link_clear">Clear the link</string>
+    <string name="clipboard_empty">The clipboard is empty.</string>
+    <string name="clipboard_link">there is a link in the clipboard</string>
+    <string name="clipboard_use">[USE]</string>
+    <string name="share_hint">> or in YouTube, Instagram, TikTok:\n\u0020\u0020Share › Burock DoCo</string>
+    <string name="last_download">last: %1$s</string>
+    <string name="added">added to the queue:</string>
+    <string name="added_note">you can turn the screen off, the download goes on.</string>
+    <string name="youtube_waits">YouTube can take about 10 seconds for this step</string>
+    <string name="try_again">try again</string>
+    <string name="connect_instagram">connect Instagram</string>
+    <string name="ytdlp_checking">yt-dlp is being checked</string>
+    <string name="ytdlp_current">yt-dlp is up to date</string>
+    <string name="ytdlp_old">yt-dlp could not be updated</string>
+    <string name="ytdlp_note">yt-dlp could not be updated (version %1$s). downloads still work; the app tries again at its next start.</string>
+    <string name="kind">type</string>
+    <string name="kind_video">video</string>
+    <string name="kind_audio">sound</string>
+    <string name="photo">photo</string>
+    <string name="quality">quality</string>
+    <string name="bitrate">quality (kbps)</string>
+    <string name="format">format</string>
+    <string name="extra">extra</string>
+    <string name="compatible">compatible</string>
+    <string name="compatible_long">compatible (H.264) · opens everywhere</string>
+    <string name="best">best</string>
+    <string name="best_long">best quality (AV1/VP9)</string>
+    <string name="compatible_middle">compatible (H.264)</string>
+    <string name="best_middle">best (AV1/VP9)</string>
+    <string name="only_best">this quality only exists as AV1/VP9</string>
+    <string name="compatible_is">format: compatible = H.264</string>
+    <string name="will_convert">will be converted, takes longer</string>
+    <string name="remove_audio">remove sound</string>
+    <string name="subtitles">subtitles</string>
+    <string name="subtitles_off">off</string>
+    <string name="subtitles_tr_en">Turkish, else English</string>
+    <string name="subtitles_are">subtitles: %1$s</string>
+    <string name="audio_is">sound: %1$s</string>
+    <string name="audio_original">original</string>
+    <string name="fact_site">source</string>
+    <string name="fact_length">length</string>
+    <string name="fact_content">content</string>
+    <string name="items">items</string>
+    <string name="items_all">[all]</string>
+    <string name="items_none">[none]</string>
+    <plurals name="languages">
+        <item quantity="one">%d language</item>
+        <item quantity="other">%d languages</item>
+    </plurals>
+    <plurals name="photos">
+        <item quantity="one">%d photo</item>
+        <item quantity="other">%d photos</item>
+    </plurals>
+    <plurals name="videos">
+        <item quantity="one">%d video</item>
+        <item quantity="other">%d videos</item>
+    </plurals>
+    <plurals name="items">
+        <item quantity="one">%d item</item>
+        <item quantity="other">%d items</item>
+    </plurals>
+
+    <!-- Queue -->
+    <string name="queue">queue</string>
+    <string name="queue_open">[queue]</string>
+    <string name="queue_empty">no downloads yet. paste a link and press DOWNLOAD.</string>
+    <string name="queue_clear">[clear finished]</string>
+    <string name="queue_pause">pause</string>
+    <string name="queue_cancel">cancel</string>
+    <string name="queue_resume">continue where it stopped</string>
+    <string name="queue_help">how do I fix it?</string>
+    <string name="queue_show">[open]</string>
+    <string name="file_gone">The file is no longer there.</string>
+    <string name="file_no_app">No app on the phone opens this file.</string>
+    <string name="battery_title">-- battery restriction --</string>
+    <string name="battery_why">While the screen is off, the phone may stop the app or its internet to save battery. Lift the restriction for Burock DoCo and long downloads run to the end.</string>
+    <string name="battery_free">✓ there is no restriction now</string>
+    <string name="battery_xiaomi">on the page that opens:</string>
+    <string name="battery_saver">Battery saver (recommended)</string>
+    <string name="battery_no_limit">No restrictions  ← choose this</string>
+    <string name="battery_restrict">Restrict background activity</string>
+    <string name="battery_allow">Choose \"Allow\" in the window that opens.</string>
+    <string name="battery_open">[ BATTERY SETTINGS ]</string>
+    <plurals name="jobs">
+        <item quantity="one">%d job</item>
+        <item quantity="other">%d jobs</item>
+    </plurals>
+    <plurals name="files">
+        <item quantity="one">%d file</item>
+        <item quantity="other">%d files</item>
+    </plurals>
+    <plurals name="items_failed">
+        <item quantity="one">%d item could not be downloaded</item>
+        <item quantity="other">%d items could not be downloaded</item>
+    </plurals>
 </resources>

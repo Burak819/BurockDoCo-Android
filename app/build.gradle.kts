@@ -1,5 +1,8 @@
 import java.net.URI
 import java.security.MessageDigest
+import java.time.LocalDate
+import java.time.temporal.ChronoUnit
+import java.util.zip.ZipInputStream
 
 plugins {
     id("com.android.application")
@@ -70,6 +73,58 @@ abstract class FetchJsEngine : PinnedDownload() {
     }
 }
 
+/**
+ * Packs the yt-dlp of the build day, once a day: YouTube stops working with older ones. It replaces the file of the
+ * same name in the Python package. Without internet the last one fetched stays, with a warning if it is over a month old.
+ */
+abstract class FetchYtDlp : DefaultTask() {
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    /** Holds the day of the last successful fetch. */
+    @get:Internal
+    abstract val stamp: RegularFileProperty
+
+    init {
+        outputs.upToDateWhen { stamp.get().asFile.let { it.exists() && it.readText() == "${LocalDate.now()}" } }
+    }
+
+    @TaskAction
+    fun fetch() {
+        val file = outputDir.get().asFile.resolve("raw/ytdlp")
+        try {
+            val release = "https://github.com/yt-dlp/yt-dlp/releases/latest/download"
+            val sums = String(get("$release/SHA2-256SUMS")).lines()
+            val bytes = get("$release/yt-dlp")
+            val actual = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+            check("$actual  yt-dlp" in sums) { "SHA-256 mismatch for yt-dlp: $actual" }
+            file.parentFile.mkdirs()
+            file.writeBytes(bytes)
+            stamp.get().asFile.writeText("${LocalDate.now()}")
+        } catch (e: java.io.IOException) {
+            logger.warn("w: yt-dlp could not be fetched ($e); the APK gets the last known one")
+        }
+        if (!file.exists()) return logger.warn("w: the APK gets the old yt-dlp of the Python package")
+        val version = version(file)
+        val days = ChronoUnit.DAYS.between(LocalDate.parse(version.take(10).replace('.', '-')), LocalDate.now())
+        if (days > 30) logger.warn("w: the packaged yt-dlp $version is $days days old") else logger.lifecycle("Packaged yt-dlp: $version")
+    }
+
+    private fun get(url: String) = URI(url).toURL().openConnection().run {
+        connectTimeout = 15_000
+        readTimeout = 60_000
+        getInputStream().use { it.readBytes() }
+    }
+
+    /** yt-dlp is a zip archive behind a "#!" line. */
+    private fun version(file: File): String {
+        val bytes = file.readBytes()
+        val zip = ZipInputStream(bytes.inputStream(bytes.indexOf('\n'.code.toByte()) + 1, bytes.size))
+        generateSequence { zip.nextEntry }.first { it.name == "yt_dlp/version.py" }
+        return Regex("__version__ = '([0-9.]+)'").find(String(zip.readBytes()))!!.groupValues[1]
+    }
+}
+
 val pypi = "https://files.pythonhosted.org/packages"
 val fetchWheels = tasks.register<FetchWheels>("fetchWheels") {
     wheels.set(
@@ -86,6 +141,10 @@ val fetchJsEngine = tasks.register<FetchJsEngine>("fetchJsEngine") {
     programs.put("arm64-v8a", "qjs-linux-aarch64" to "2c005c7171424a598d31c53c8dc4a0ae2e4958eb6fbb37908c885a307c78187c")
     programs.put("x86_64", "qjs-linux-x86_64" to "85ded23b9fabe8c1644fc40a8d2bbdd71157affcbd807359c618cc717ee24d7d")
     script.set(layout.projectDirectory.file("src/main/js-engine/run.sh"))
+}
+
+val fetchYtDlp = tasks.register<FetchYtDlp>("fetchYtDlp") {
+    stamp.set(layout.buildDirectory.file("yt-dlp-day.txt"))
 }
 
 // The app ships for arm64 phones only. The PC emulator cannot run its arm64 programs, so
@@ -145,6 +204,7 @@ android {
 androidComponents {
     onVariants { variant ->
         variant.sources.assets?.addGeneratedSourceDirectory(fetchWheels, FetchWheels::outputDir)
+        variant.sources.res?.addGeneratedSourceDirectory(fetchYtDlp, FetchYtDlp::outputDir)
         variant.sources.jniLibs?.addGeneratedSourceDirectory(fetchJsEngine, FetchJsEngine::outputDir)
     }
 }
@@ -162,4 +222,6 @@ dependencies {
     implementation("io.github.deniscerri:ytdlnis_packages.python:3.14.10-1") { isTransitive = false }
     implementation("io.github.deniscerri:ytdlnis_packages.ffmpeg:9.0.2-1") { isTransitive = false }
     testImplementation("junit:junit:4.13.2")
+    // Android's own org.json is only an empty shell in unit tests.
+    testImplementation("org.json:json:20261213")
 }

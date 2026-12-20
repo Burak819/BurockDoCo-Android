@@ -6,10 +6,14 @@ yt-dlp still runs, only without the cache.
 
 The app reads what happened from the file named in DOCO_PLAYER_CACHE, one line each:
 "on", "off <reason>", "loaded <file>", "stored <file>".
+
+With DOCO_COOKIES=stdin the session cookies come in through stdin and stay in memory: yt-dlp itself would need a file.
 """
 import contextlib
+import io
 import json
 import os
+import sys
 import tempfile
 import types
 
@@ -93,6 +97,18 @@ def watch(name, word, tell):
     setattr(yt_dlp.cache.Cache, name, wrapper)
 
 
+def take_cookies():
+    jar = io.StringIO(sys.stdin.read())
+    parse = yt_dlp.parse_options
+
+    def with_cookies(*args, **kwargs):
+        parsed = parse(*args, **kwargs)
+        parsed.ydl_opts['cookiefile'] = jar
+        return parsed
+
+    yt_dlp.parse_options = with_cookies
+
+
 try:
     switch_on()
     report('on')
@@ -100,4 +116,6 @@ except Exception as error:
     report(f'off {type(error).__name__}: {error}')
 
 if __name__ == '__main__':
+    if os.environ.get('DOCO_COOKIES') == 'stdin':
+        take_cookies()
     yt_dlp.main()

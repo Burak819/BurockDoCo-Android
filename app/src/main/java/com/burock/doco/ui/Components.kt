@@ -8,21 +8,28 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -41,7 +48,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -116,7 +125,7 @@ fun Rule() = Box(Modifier.fillMaxWidth().height(1.dp).background(LocalDocoColors
 
 /** False when animations are turned off on the phone; follows the setting while the app is open. */
 @Composable
-private fun animationsEnabled(): Boolean {
+fun animationsEnabled(): Boolean {
     val resolver = LocalContext.current.contentResolver
     fun read() = Settings.Global.getFloat(resolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) != 0f
     var enabled by remember { mutableStateOf(read()) }
@@ -163,17 +172,33 @@ fun CursorTitle(
 
 // ------------------------------------------------------------------ controls
 
+/** Filled when [primary], with an accent border when [accent]. */
 @Composable
-fun DocoButton(text: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
+fun DocoButton(
+    text: String, modifier: Modifier = Modifier, primary: Boolean = false, accent: Boolean = false, enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
     val c = LocalDocoColors.current
     Box(
         modifier.heightIn(min = 52.dp)
-            .then(if (primary) Modifier.background(c.accent) else Modifier.border(1.dp, c.border2))
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
+            .then(if (primary && enabled) Modifier.background(c.accent) else Modifier.border(1.dp, if (accent) c.accentText else c.border2))
+            .clickable(enabled, role = Role.Button, onClick = onClick).padding(horizontal = 8.dp, vertical = 6.dp),
         Alignment.Center,
     ) {
-        if (primary) DocoText(text, color = c.onAccent, size = 15, weight = FontWeight.ExtraBold, align = TextAlign.Center)
-        else DocoText(text, align = TextAlign.Center)
+        if (primary) DocoText(text, color = if (enabled) c.onAccent else c.dim, size = 15, weight = FontWeight.ExtraBold, align = TextAlign.Center)
+        else DocoText(text, color = if (accent) c.accentText else c.text, weight = if (accent) FontWeight.Bold else FontWeight.Normal, align = TextAlign.Center)
+    }
+}
+
+/** 40 dp box as in the design, inside a 48 dp touch area. */
+@Composable
+fun SmallButton(text: String, accent: Boolean = false, onClick: () -> Unit) {
+    val c = LocalDocoColors.current
+    Box(Modifier.heightIn(min = TOUCH).widthIn(min = TOUCH).clickable(role = Role.Button, onClick = onClick).padding(vertical = 4.dp), Alignment.Center) {
+        Box(
+            Modifier.heightIn(min = 40.dp).border(1.dp, if (accent) c.accentText else c.border2).padding(horizontal = 10.dp, vertical = 4.dp),
+            Alignment.Center,
+        ) { DocoText(text, color = if (accent) c.accentText else c.text, size = 12, weight = if (accent) FontWeight.Bold else FontWeight.Normal) }
     }
 }
 
@@ -203,61 +228,155 @@ fun ThemeChip(text: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/**
+ * The room [letters] take: each is 0.6 of the font size wide. Android enlarges small text more than large text, so
+ * only the size itself may be converted.
+ */
+@Composable
+fun textWidth(letters: Int, size: Int) = with(LocalDensity.current) { size.sp.toDp() } * 0.61f * letters
+
 /** (•) sistem ( ) koyu ( ) açık */
 @Composable
-fun <T> Choices(options: List<Pair<T, String>>, value: T, onSelect: (T) -> Unit) {
-    val c = LocalDocoColors.current
+fun <T> Choices(options: List<Pair<T, String>>, value: T, enabled: (T) -> Boolean = { true }, onSelect: (T) -> Unit) =
     FlowRow(Modifier.selectableGroup(), Arrangement.spacedBy(18.dp)) {
-        options.forEach { (option, text) ->
-            val on = option == value
-            Box(
-                Modifier.heightIn(min = TOUCH).selectable(on, role = Role.RadioButton) { if (!on) onSelect(option) },
-                Alignment.CenterStart,
-            ) {
-                DocoText(
-                    "${if (on) "(•)" else "( )"} $text", Modifier.clearAndSetSemantics { contentDescription = text },
-                    if (on) c.accentText else c.muted, weight = if (on) FontWeight.Bold else FontWeight.Normal,
-                )
+        options.forEach { (option, text) -> Choice(text, option == value, enabled(option)) { onSelect(option) } }
+    }
+
+/** The same in columns of equal width: fewer than three when the font is too large for them. */
+@Composable
+fun <T> ChoiceGrid(options: List<Pair<T, String>>, value: T, onSelect: (T) -> Unit) = BoxWithConstraints {
+    // With "( ) " in front.
+    val needed = textWidth((options.maxOfOrNull { it.second.length } ?: 0) + 4, 13) + 8.dp
+    val columns = (maxWidth / needed).toInt().coerceIn(1, 3)
+    Column(Modifier.selectableGroup()) {
+        options.chunked(columns).forEach { row ->
+            Row {
+                row.forEach { (option, text) -> Choice(text, option == value, true, Modifier.weight(1f)) { onSelect(option) } }
+                repeat(columns - row.size) { Box(Modifier.weight(1f)) }
             }
+        }
+    }
+}
+
+@Composable
+private fun Choice(text: String, on: Boolean, enabled: Boolean, modifier: Modifier = Modifier, onSelect: () -> Unit) {
+    val c = LocalDocoColors.current
+    Box(
+        modifier.heightIn(min = TOUCH).selectable(on, enabled, Role.RadioButton) { if (!on) onSelect() },
+        Alignment.CenterStart,
+    ) {
+        DocoText(
+            "${if (on) "(•)" else "( )"} $text", Modifier.clearAndSetSemantics { contentDescription = text },
+            if (on) c.accentText else if (enabled) c.muted else c.border2, weight = if (on) FontWeight.Bold else FontWeight.Normal,
+        )
+    }
+}
+
+/** [x] sesi kaldır */
+@Composable
+fun CheckBox(text: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    val c = LocalDocoColors.current
+    Box(Modifier.heightIn(min = TOUCH).toggleable(checked, role = Role.Checkbox, onValueChange = onChange), Alignment.CenterStart) {
+        DocoText(
+            "${if (checked) "[x]" else "[ ]"} $text", Modifier.clearAndSetSemantics { contentDescription = text },
+            if (checked) c.accentText else c.muted, weight = if (checked) FontWeight.Bold else FontWeight.Normal,
+        )
+    }
+}
+
+/** Where an [OverlayPanel] stands. */
+enum class Place { BOTTOM, RIGHT, CENTER }
+
+/**
+ * A panel over the screen; touching beside it closes it. [content] gets the size of the space around the panel.
+ * With a [handle] it can also be pulled down to close it.
+ */
+@Composable
+fun OverlayPanel(
+    title: String, place: Place, onClose: () -> Unit, handle: Boolean = false, content: @Composable ColumnScope.(Dp, Dp) -> Unit,
+) {
+    val c = LocalDocoColors.current
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(c.bg.copy(alpha = 0.65f)).clickable(null, null, onClick = onClose),
+        when (place) {
+            Place.BOTTOM -> Alignment.BottomCenter
+            Place.RIGHT -> Alignment.CenterEnd
+            Place.CENTER -> Alignment.Center
+        },
+    ) {
+        val width = maxWidth
+        val height = maxHeight
+        Column(
+            when (place) {
+                Place.BOTTOM -> Modifier.fillMaxWidth()
+                Place.RIGHT -> Modifier.width(minOf(width, 320.dp * LocalDensity.current.fontScale.coerceAtLeast(1f))).fillMaxHeight()
+                Place.CENTER -> Modifier.widthIn(max = 480.dp).fillMaxWidth()
+            }
+                // Touches on the panel must not reach the closing area behind it.
+                .pointerInput(Unit) { detectTapGestures {} }
+                .background(c.panel).then(if (place == Place.BOTTOM) Modifier else Modifier.border(1.dp, c.accentText)),
+        ) {
+            if (place == Place.BOTTOM) Box(Modifier.fillMaxWidth().height(1.dp).background(c.accentText))
+            if (handle) Box(
+                Modifier.fillMaxWidth().pointerInput(Unit) {
+                    var down = 0f
+                    detectVerticalDragGestures(onDragStart = { down = 0f }, onDragEnd = { if (down > 40.dp.toPx()) onClose() }) { _, by -> down += by }
+                }.padding(top = 12.dp, bottom = 8.dp),
+                Alignment.Center,
+            ) { Box(Modifier.size(40.dp, 4.dp).background(c.border2)) }
+            Row(Modifier.fillMaxWidth().padding(16.dp, 4.dp, 16.dp, 0.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+                DocoText(title, Modifier.weight(1f).semantics { heading() }, weight = FontWeight.ExtraBold)
+                LinkText(stringResource(R.string.picker_close), 12, onClose)
+            }
+            Column(
+                Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(16.dp, 8.dp, 16.dp, 16.dp),
+                Arrangement.spacedBy(10.dp),
+            ) { content(width, height) }
         }
     }
 }
 
 /** "dil                Türkçe ▾": the whole row opens the list. */
 @Composable
-fun <T> DropdownRow(label: String, options: List<Pair<T, String>>, value: T, onSelect: (T) -> Unit) {
+fun <T> DropdownRow(label: String, options: List<Pair<T, String>>, value: T, onSelect: (T) -> Unit) = Column {
+    Dropdown(options, value, onSelect) { open ->
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = TOUCH).clickable(role = Role.DropdownList, onClick = open).padding(vertical = 4.dp),
+            Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+        ) {
+            DocoText(label, Modifier.weight(1f), LocalDocoColors.current.muted)
+            DocoText("${options.first { it.first == value }.second} ▾", align = TextAlign.End)
+        }
+    }
+    Rule()
+}
+
+/** [anchor] opens the list of [options]. */
+@Composable
+fun <T> Dropdown(options: List<Pair<T, String>>, value: T, onSelect: (T) -> Unit, anchor: @Composable (open: () -> Unit) -> Unit) {
     val c = LocalDocoColors.current
     var open by remember { mutableStateOf(false) }
-    Column {
-        Box {
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = TOUCH).clickable(role = Role.DropdownList) { open = true }.padding(vertical = 4.dp),
-                Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
+    Box {
+        anchor { open = true }
+        if (open) Popup(BelowRight, { open = false }, PopupProperties(focusable = true)) {
+            Column(
+                Modifier.width(IntrinsicSize.Max).background(c.panel).border(1.dp, c.border2)
+                    .verticalScroll(rememberScrollState()).selectableGroup(),
             ) {
-                DocoText(label, Modifier.weight(1f), c.muted)
-                DocoText("${options.first { it.first == value }.second} ▾", align = TextAlign.End)
-            }
-            if (open) Popup(BelowRight, { open = false }, PopupProperties(focusable = true)) {
-                Column(
-                    Modifier.width(IntrinsicSize.Max).background(c.panel).border(1.dp, c.border2)
-                        .verticalScroll(rememberScrollState()).selectableGroup(),
-                ) {
-                    options.forEach { (option, text) ->
-                        val on = option == value
-                        Box(
-                            Modifier.fillMaxWidth().heightIn(min = TOUCH).selectable(on, role = Role.RadioButton) {
-                                open = false
-                                if (!on) onSelect(option)
-                            }.padding(horizontal = 16.dp),
-                            Alignment.CenterStart,
-                        ) {
-                            DocoText(text, color = if (on) c.accentText else c.text, weight = if (on) FontWeight.Bold else FontWeight.Normal)
-                        }
+                options.forEach { (option, text) ->
+                    val on = option == value
+                    Box(
+                        Modifier.fillMaxWidth().heightIn(min = TOUCH).selectable(on, role = Role.RadioButton) {
+                            open = false
+                            if (!on) onSelect(option)
+                        }.padding(horizontal = 16.dp),
+                        Alignment.CenterStart,
+                    ) {
+                        DocoText(text, color = if (on) c.accentText else c.text, weight = if (on) FontWeight.Bold else FontWeight.Normal)
                     }
                 }
             }
         }
-        Rule()
     }
 }
 

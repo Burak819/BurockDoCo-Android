@@ -1,5 +1,6 @@
 package com.burock.doco
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.compose.setContent
@@ -8,8 +9,10 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import com.burock.doco.data.Orientation
+import com.burock.doco.engine.Downloads
 import com.burock.doco.ui.AppViewModel
 import com.burock.doco.ui.DocoApp
+import com.burock.doco.ui.DownloadModel
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -17,6 +20,7 @@ import kotlinx.coroutines.launch
 /** AppCompat only for the per-app language on Android 12 and older. */
 class MainActivity : AppCompatActivity() {
     private val model: AppViewModel by viewModels()
+    private val download: DownloadModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
@@ -24,7 +28,31 @@ class MainActivity : AppCompatActivity() {
         lifecycleScope.launch {
             model.appearance.map { it.orientation }.distinctUntilChanged().collect(::applyOrientation)
         }
-        setContent { DocoApp(model) }
+        // Not when Android brings the app back: the link was already taken from the same intent.
+        if (savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) takeShared(intent)
+        setContent { DocoApp(model, download) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        takeShared(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Downloads.onAppVisible()
+    }
+
+    /** Android lets the app see the clipboard only once its window has the focus. */
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) download.lookAtClipboard()
+    }
+
+    /** "Share › Burock DoCo" in another app. */
+    private fun takeShared(intent: Intent) {
+        if (intent.action != Intent.ACTION_SEND) return
+        intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let(download::share)
     }
 
     /** Folding, unfolding and docking recreate the activity, so the size is read again each time. */

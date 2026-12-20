@@ -21,8 +21,13 @@ class CookieVault(context: Context) {
         file.writeBytes(cipher.iv + cipher.doFinal(JSONObject(cookies).toString().toByteArray()))
     }
 
+    /** Null if nobody is signed in, also when Android has lost the key: then the user has to sign in again. */
     fun load(): Map<String, String>? {
         if (!file.exists()) return null
+        return runCatching(::decrypt).onFailure { AppLog.add("The Instagram session cannot be read: ${it.javaClass.name}") }.getOrNull()
+    }
+
+    private fun decrypt(): Map<String, String> {
         val bytes = file.readBytes()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, bytes, 0, IV_SIZE))

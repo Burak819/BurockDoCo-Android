@@ -4,28 +4,106 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/** Links, file names, progress lines and what may reach the log. */
 class TextTest {
     @After
     fun reset() = Redactor.setSecrets(emptyList())
 
+    private fun codeOf(link: String) = assertThrows(EngineError::class.java) { detectLink(link) }.code
+
     @Test
-    fun findsLinkInsideSharedText() {
-        assertEquals("https://youtu.be/abc?si=1", firstLink("Video adı\nhttps://youtu.be/abc?si=1"))
-        assertEquals("https://www.instagram.com/p/X/", firstLink("Bak: https://www.instagram.com/p/X/."))
-        assertNull(firstLink("link yok"))
-        assertNull(firstLink(null))
+    fun detectsTheSite() {
+        mapOf(
+            "https://www.youtube.com/watch?v=abc" to Platform.YOUTUBE,
+            "youtu.be/abc" to Platform.YOUTUBE,
+            "https://m.youtube.com/shorts/abc" to Platform.YOUTUBE,
+            "https://www.instagram.com/reel/abc/" to Platform.INSTAGRAM,
+            "https://web.facebook.com/watch/?v=1" to Platform.FACEBOOK,
+            "https://fb.watch/abc/" to Platform.FACEBOOK,
+            "https://x.com/NASA/status/1" to Platform.X,
+            "https://mobile.twitter.com/a/status/1" to Platform.X,
+            "https://www.tiktok.com/@nasa/video/7674221945767857422" to Platform.TIKTOK,
+            "https://vm.tiktok.com/ZMabc123/" to Platform.TIKTOK,
+        ).forEach { (link, platform) -> assertEquals(link, platform, detectLink(link).platform) }
+        assertEquals("https://youtu.be/abc", detectLink(" youtu.be/abc ").url)
+    }
+
+    @Test
+    fun rejectsOtherSites() {
+        listOf("https://vimeo.com/1", "https://notyoutube.com/x", "https://faketiktok.com/x", "https://youtube.com.evil.com/x")
+            .forEach { assertEquals(it, ErrorCode.UNSUPPORTED, codeOf(it)) }
+        // The last one looks like YouTube but goes to evil.com.
+        listOf("   ", "file:///sdcard/x", "just words", "https://youtube.com@evil.com/x")
+            .forEach { assertEquals(it, ErrorCode.INVALID_URL, codeOf(it)) }
+    }
+
+    @Test
+    fun findsTheLinkInsideSharedText() {
+        assertEquals("https://youtu.be/abc?si=1", findLink("Video adı\nhttps://youtu.be/abc?si=1"))
+        assertEquals("https://www.instagram.com/p/X/", findLink("Bak: https://www.instagram.com/p/X/."))
+        assertEquals(
+            "https://vt.tiktok.com/ZS1/",
+            findLink("Check out this video! https://vt.tiktok.com/ZS1/ Download TikTok: https://www.example.com/app"),
+        )
+        assertEquals("https://x.com/a/status/1?s=20", findLink("https://example.com \"metin\" https://x.com/a/status/1?s=20"))
+        assertEquals("https://example.com/a", findLink("sadece https://example.com/a"))
+        assertEquals("youtu.be/abc", findLink(" youtu.be/abc "))
+        assertNull(findLink("link yok"))
+        assertNull(findLink(null))
+    }
+
+    @Test
+    fun fileNames() {
+        assertEquals("NASA - As December arrives- what's up", fileStem("NASA - As December arrives: what's up?"))
+        assertEquals("Şarkı - Canlı", fileStem("Şarkı / Canlı"))
+        assertEquals("a b c", fileStem("a\tb\n c..."))
+        assertEquals("gizli", fileStem(".gizli"))
+        assertEquals("video", fileStem("..."))
+        assertEquals("video", fileStem(""))
+        assertEquals(150, fileStem("a".repeat(400)).length)
+        // Android's limit is 255 bytes for the whole name.
+        assertTrue(fileStem("ğ".repeat(400)).toByteArray().size <= 225)
+        assertTrue(fileStem("😀".repeat(400)).let { it.toByteArray().size <= 225 && it.endsWith("😀") })
+    }
+
+    @Test
+    fun progressLines() {
+        val line = parseProgress("DOCO|downloading|1048576|4194304|NA|524288.5|6|299")!!
+        assertEquals(ProgressLine(false, 1048576.0, 4194304.0, 524288.5, 6.0, "299"), line)
+        assertEquals(400.0, parseProgress("DOCO|downloading|100|NA|400.0|NA|NA|hls-585")!!.total!!, 0.0)
+        assertNull(parseProgress("[download] 10%"))
+    }
+
+    @Test
+    fun overallProgressWeightsTheParts() {
+        fun line(done: Double, total: Double, id: String, finished: Boolean = false) = ProgressLine(finished, done, total, null, null, id)
+        val overall = OverallProgress(listOf(Part("299", 900), Part("140", 100)))
+        assertEquals(45.0, overall.update(line(450.0, 900.0, "299"))!!, 0.01)
+        assertEquals(90.0, overall.update(line(900.0, 900.0, "299", true))!!, 0.01)
+        assertEquals(95.0, overall.update(line(50.0, 100.0, "140"))!!, 0.01)
+        assertEquals(25.0, OverallProgress(listOf(Part("a", null), Part("b", 5))).update(line(1.0, 2.0, "a"))!!, 0.01)
+    }
+
+    @Test
+    fun requestSurvivesTheQueueFile() {
+        val request = Request(
+            "https://youtu.be/a", Platform.YOUTUBE, audio = true, quality = 320, audioFormat = AudioFormat.OGG, best = true,
+            removeAudio = true, subtitles = SubtitleChoice.TR_ELSE_EN, items = listOf(1, 3),
+        )
+        assertEquals(request, Request.parse(request.toJson()))
+        assertEquals(request.copy(items = null), Request.parse(request.copy(items = null).toJson()))
     }
 
     @Test
     fun hidesCookieValues() {
         Redactor.setSecrets(listOf("12345%3AsecretValue", "1"))
         val out = Redactor.clean("GET x 12345%3AsecretValue; sessionid=abc123; \"csrftoken\": \"zzz999\" 1080p")
-        assertFalse(out.contains("secretValue"))
-        assertFalse(out.contains("abc123"))
-        assertFalse(out.contains("zzz999"))
-        assertEquals(true, out.contains("1080p"))
+        listOf("secretValue", "abc123", "zzz999").forEach { assertFalse(it in out) }
+        assertTrue("1080p" in out)
     }
 
     @Test
@@ -33,21 +111,5 @@ class TextTest {
         val lines = netscapeCookies(mapOf("sessionid" to "a=b", "mid" to "m"), 99).trim().lines().drop(1)
         assertEquals(listOf(".instagram.com", "TRUE", "/", "TRUE", "99", "sessionid", "a=b"), lines[0].split("\t"))
         assertEquals(2, lines.size)
-    }
-
-    @Test
-    fun readsFormatTable() {
-        val table = """
-            ID  EXT  RESOLUTION FPS | PROTO | VCODEC
-            ------------------------------------------
-            sb0 mhtml 48x27      1 | mhtml | images
-            140 m4a   audio only   | https | audio only
-            137 mp4   1920x1080 30 | https | avc1
-            313 webm  3840x2160 30 | https | vp9
-        """.trimIndent()
-        val f = readFormats(table)
-        assertEquals(setOf(1080, 2160), f.heights)
-        assertEquals(listOf("140"), f.audio)
-        assertEquals(listOf("137", "313"), f.video)
     }
 }

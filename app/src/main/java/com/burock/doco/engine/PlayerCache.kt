@@ -4,40 +4,39 @@ import java.io.File
 
 /**
  * Looks after the YouTube players that yt-dlp has already prepared, which save most of the wait on later requests.
- * [report] is written by doco_yt_dlp.py during each run and says which files of the cache in [folder] were used.
+ * doco_yt_dlp.py writes during each run which files of the cache in [folder] were used.
  */
-class PlayerCache(private val folder: File, val report: File, private val log: (String) -> Unit) {
+class PlayerCache(private val folder: File, private val log: (String) -> Unit) {
     private val players = File(folder, "challenge-solver")
 
-    /** False if the last run of yt-dlp could not switch its cache on. */
-    var isOn = false
-        private set
+    /** [used] are the cached files behind a result that worked. */
+    class Outcome(val result: Toolbox.Result, val used: List<File>)
 
     /**
-     * Runs yt-dlp through [run]. If that fails after using something from the cache, the cause may be a bad or
-     * outdated entry: those files are deleted and the request runs once more without the cache.
+     * Runs yt-dlp through [run], which writes its report to the given file. If yt-dlp then complains about the
+     * player and that came from the cache, the entry may be bad or outdated: it is deleted and the request runs once
+     * more without the cache. Other failures (no internet, a deleted video) say nothing about the player.
      */
-    fun use(stopped: () -> Boolean, run: (cache: Boolean) -> Toolbox.Result): Toolbox.Result {
-        report.delete()
+    fun use(report: File, stopped: () -> Boolean, run: (cache: Boolean) -> Toolbox.Result): Outcome {
         val result = run(true)
         val lines = if (report.exists()) report.readLines() else emptyList()
         val loaded = lines.filesAfter("loaded ")
         val stored = lines.filesAfter("stored ")
-        isOn = "on" in lines
-        if (!isOn) {
-            val reason = lines.firstOrNull { it.startsWith("off ") }?.removePrefix("off ") ?: "durum okunamadı"
-            log("Oynatıcı önbelleği bu yt-dlp ile çalışmıyor, önbelleksiz devam ediliyor ($reason)")
+        if ("on" !in lines) {
+            val reason = lines.firstOrNull { it.startsWith("off ") }?.removePrefix("off ") ?: "no report"
+            log("The player cache does not work with this yt-dlp, going on without it ($reason)")
         }
-        if (!failed(result) || stopped()) {
+        if (stopped() || !blamesPlayer(result.errors)) {
             prune()
-            return result
+            return Outcome(result, (loaded + stored).filter { it.exists() })
         }
-        (loaded + stored).forEach { it.delete() }
-        if (loaded.isEmpty()) return result
-        log("Önbellekteki oynatıcıyla istek başarısız oldu, önbellek silindi, önbelleksiz tekrar deneniyor")
-        val second = run(false)
-        return Toolbox.Result(second.exitCode, second.output, result.millis + second.millis)
+        delete(loaded + stored)
+        if (loaded.isEmpty()) return Outcome(result, emptyList())
+        log("A request with a cached player failed; the player was deleted and the request runs again without the cache")
+        return Outcome(run(false), emptyList())
     }
+
+    fun delete(files: List<File>) = files.forEach { it.delete() }
 
     fun clear() {
         players.deleteRecursively()
@@ -48,14 +47,25 @@ class PlayerCache(private val folder: File, val report: File, private val log: (
         players.listFiles().orEmpty().sortedByDescending { it.lastModified() }.drop(KEEP).forEach { it.delete() }
     }
 
-    /** yt-dlp only warns when it cannot solve a player, and then goes on with fewer formats. */
-    private fun failed(result: Toolbox.Result) =
-        result.exitCode != 0 || result.output.lineSequence().any { it.startsWith("WARNING") && "solving failed" in it }
-
     private fun List<String>.filesAfter(word: String) =
         filter { it.startsWith(word) }.map { File(it.removePrefix(word)) }.distinct()
 
-    private companion object {
-        const val KEEP = 3
+    companion object {
+        private const val KEEP = 3
+
+        /** What yt-dlp says when a player was solved wrongly or not at all. */
+        private val PLAYER_PROBLEMS = listOf(
+            "solving failed", "requested format is not available", "no video formats found", "only images are available",
+            "signature extraction failed", "nsig extraction failed", "http error 403",
+        )
+
+        /** yt-dlp only warns when it cannot solve a player and goes on with fewer formats, so warnings count too. */
+        fun blamesPlayer(errors: String): Boolean {
+            val lines = outputLines(errors)
+            if (lines.any { it.startsWith("ERROR") && isNetworkProblem(it) }) return false
+            return lines.any { line ->
+                (line.startsWith("ERROR") || line.startsWith("WARNING")) && line.lowercase().let { PLAYER_PROBLEMS.any(it::contains) }
+            }
+        }
     }
 }

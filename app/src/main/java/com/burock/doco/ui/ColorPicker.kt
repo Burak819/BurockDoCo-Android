@@ -5,23 +5,14 @@ import android.graphics.Color.colorToHSV
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -39,9 +30,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.burock.doco.R
@@ -70,56 +59,34 @@ fun ColorPicker(
     var value by rememberSaveable { mutableFloatStateOf(start[2]) }
     fun show() = onPreview(role.with(custom, hexOf(hue, saturation, value)))
 
-    BoxWithConstraints(
-        Modifier.fillMaxSize().background(c.bg.copy(alpha = 0.65f)).clickable(null, null, onClick = onCancel),
-        if (centered) Alignment.Center else Alignment.BottomCenter,
-    ) {
-        val two = maxWidth >= 560.dp && !centered
-        val fieldHeight = if (two || maxHeight < 620.dp) 150.dp else 200.dp
-        Column(
-            Modifier.then(if (centered) Modifier.widthIn(max = 480.dp) else Modifier).fillMaxWidth()
-                // Touches on the panel must not reach the cancel area behind it.
-                .pointerInput(Unit) { detectTapGestures {} }
-                .background(c.panel).then(if (centered) Modifier.border(1.dp, c.accentText) else Modifier)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            if (!centered) Box(Modifier.fillMaxWidth().height(1.dp).background(c.accentText))
-            Column(Modifier.padding(16.dp, 6.dp, 16.dp, 16.dp), Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-                    DocoText(
-                        stringResource(R.string.picker_title, stringResource(role.title)), Modifier.weight(1f).semantics { heading() },
-                        weight = FontWeight.ExtraBold,
-                    )
-                    LinkText(stringResource(R.string.picker_close), 12, onCancel)
+    OverlayPanel(stringResource(R.string.picker_title, stringResource(role.title)), if (centered) Place.CENTER else Place.BOTTOM, onCancel) { width, height ->
+        val two = width >= 560.dp && !centered
+        TwoColumns(two, 24.dp, 1f, left = {
+            ColorField(hue, saturation, value, Modifier.height(if (two || height < 620.dp) 150.dp else 200.dp)) { s, v ->
+                saturation = s
+                value = v
+                show()
+            }
+            HueBar(hue) {
+                hue = it
+                show()
+            }
+        }) {
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+                Box(Modifier.size(56.dp, TOUCH).background(colorOf(hex)).border(1.dp, c.border2))
+                HexField(hex, stringResource(role.hexLabel), Modifier.weight(1f)) { typed ->
+                    val hsv = hsvOf(typed)
+                    hue = hsv[0]
+                    saturation = hsv[1]
+                    value = hsv[2]
+                    onPreview(role.with(custom, typed))
                 }
-                TwoColumns(two, 24.dp, 1f, left = {
-                    ColorField(hue, saturation, value, Modifier.height(fieldHeight)) { s, v ->
-                        saturation = s
-                        value = v
-                        show()
-                    }
-                    HueBar(hue) {
-                        hue = it
-                        show()
-                    }
-                }) {
-                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-                        Box(Modifier.size(56.dp, TOUCH).background(colorOf(hex)).border(1.dp, c.border2))
-                        HexField(hex, stringResource(role.hexLabel), Modifier.weight(1f)) { typed ->
-                            val hsv = hsvOf(typed)
-                            hue = hsv[0]
-                            saturation = hsv[1]
-                            value = hsv[2]
-                            onPreview(role.with(custom, typed))
-                        }
-                    }
-                    Readability(remember(custom) { customBase(custom.background, custom.accent) })
-                    DocoText(stringResource(R.string.picker_note), color = c.muted, size = 11, lineHeight = 18.sp)
-                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-                        DocoButton(stringResource(R.string.picker_cancel), Modifier.weight(1f), onClick = onCancel)
-                        DocoButton(stringResource(R.string.picker_select), Modifier.weight(1f), primary = true, onClick = onSelect)
-                    }
-                }
+            }
+            Readability(remember(custom) { customBase(custom.background, custom.accent) })
+            DocoText(stringResource(R.string.picker_note), color = c.muted, size = 11, lineHeight = 18.sp)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
+                DocoButton(stringResource(R.string.picker_cancel), Modifier.weight(1f), onClick = onCancel)
+                DocoButton(stringResource(R.string.picker_select), Modifier.weight(1f), primary = true, onClick = onSelect)
             }
         }
     }

@@ -10,31 +10,33 @@ import android.os.PowerManager
 import android.provider.Settings
 
 object PowerSettings {
+    val isXiaomi = Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)
+
+    /** The user lets the app work in the background without limits. */
+    fun isUnrestricted(context: Context) =
+        context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
+
+    /**
+     * Opens the place where the user lifts the battery restriction. HyperOS answers Android's standard request with
+     * its own battery page, where "no restrictions" has to be chosen.
+     */
     @SuppressLint("BatteryLife")
-    fun askBatteryExemption(context: Context) {
-        if (context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) {
-            AppLog.add("Pil: uygulama zaten muaf")
-            return
-        }
-        // HyperOS answers this standard request with its own battery page instead of a yes/no window.
-        if (Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true)) AppLog.add("Açılan sayfada \"Kısıtlama yok\" seç")
-        open(context, "Pil izni penceresi", Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, appUri(context)))
+    fun openBattery(context: Context): Boolean {
+        // Once granted, the standard request does nothing any more; the app's page leads to the same setting.
+        if (isUnrestricted(context)) return openAppInfo(context)
+        return open(context, Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, appUri(context))) || openAppInfo(context)
     }
 
     /** Xiaomi has no public API for this page, so the known addresses are tried in order. */
-    fun openAutoStart(context: Context) {
-        AppLog.add("Cihaz: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE}")
+    fun openAutoStart(context: Context): Boolean {
         val page = ComponentName("com.miui.securitycenter", "com.miui.permcenter.autostart.AutoStartManagementActivity")
-        val opened = open(context, "Otomatik başlatma (doğrudan)", Intent().setComponent(page)) ||
-            open(context, "Otomatik başlatma (miui eylemi)", Intent("miui.intent.action.OP_AUTO_START"))
-        if (!opened) open(context, "Uygulama bilgisi (yedek)", Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri(context)))
+        return open(context, Intent().setComponent(page)) || open(context, Intent("miui.intent.action.OP_AUTO_START")) || openAppInfo(context)
     }
+
+    private fun openAppInfo(context: Context) = open(context, Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, appUri(context)))
 
     private fun appUri(context: Context) = Uri.parse("package:${context.packageName}")
 
-    private fun open(context: Context, name: String, intent: Intent): Boolean =
-        runCatching { context.startActivity(intent) }
-            .onSuccess { AppLog.add("$name açıldı") }
-            .onFailure { AppLog.add("$name açılmadı: ${it.javaClass.simpleName}") }
-            .isSuccess
+    private fun open(context: Context, intent: Intent): Boolean =
+        runCatching { context.startActivity(intent) }.onFailure { AppLog.add("$intent did not open: $it") }.isSuccess
 }
