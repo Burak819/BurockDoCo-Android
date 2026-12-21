@@ -34,7 +34,7 @@ class DownloadService : Service() {
             AppLog.add("Notification button: ${intent.action}, job $id is ${Downloads.queue.get(id)?.state}")
             when (intent.action) {
                 PAUSE -> Downloads.pause(id)
-                CANCEL -> Downloads.remove(id)
+                CANCEL -> Downloads.cancel(id)
             }
         }
     }

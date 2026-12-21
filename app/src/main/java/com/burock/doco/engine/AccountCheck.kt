@@ -1,49 +1,74 @@
 package com.burock.doco.engine
 
+import android.content.Context
+import androidx.core.content.edit
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-/** Asks a site who is signed in with the saved session. */
-internal class AccountCheck(private val vault: CookieVault) {
-    /** [signedOut] is true only if the site clearly says so; no internet or an unknown answer is no proof. */
-    class Answer(val signedOut: Boolean, val username: String?)
+enum class SessionState { VALID, ENDED, UNKNOWN }
 
-    fun ask(platform: Platform): Answer {
-        val session = vault.load(platform) ?: return Answer(true, null)
+/** What a site says about a session. No internet or an answer the app does not know are no proof of anything. */
+internal data class SessionAnswer(val state: SessionState, val username: String? = null)
+
+/** Asks a site who is signed in with the saved session: once a day, and when a download asks for a sign-in. */
+internal class AccountCheck(context: Context, private val vault: CookieVault) {
+    private val prefs = context.getSharedPreferences("account_check", Context.MODE_PRIVATE)
+
+    fun isDue(platform: Platform, now: Long = System.currentTimeMillis()) = isDaySince(prefs.getLong(platform.name, 0), now)
+
+    /** Asks now and keeps the answer in the [vault]. Blocks; call it off the main thread. */
+    fun check(platform: Platform): SessionState {
+        prefs.edit { putLong(platform.name, System.currentTimeMillis()) }
+        val answer = ask(platform)
+        when (answer.state) {
+            SessionState.ENDED -> vault.update(platform) { copy(expired = true) }
+            SessionState.VALID -> vault.update(platform) { copy(username = answer.username ?: username, expired = false) }
+            // Everything stays as it is.
+            SessionState.UNKNOWN -> {}
+        }
+        return answer.state
+    }
+
+    private fun ask(platform: Platform): SessionAnswer {
+        val session = vault.load(platform) ?: return SessionAnswer(SessionState.ENDED)
         val cookies = parseCookies(session.cookies).joinToString("; ") { "${it.name}=${it.value}" }
         return runCatching {
             if (platform == Platform.INSTAGRAM) askInstagram(cookies) else askFacebook(cookies)
         }.getOrElse {
             AppLog.add("$platform session check: ${it.javaClass.simpleName}")
-            Answer(false, null)
+            SessionAnswer(SessionState.UNKNOWN)
         }
     }
 
-    /** The "edit profile" data is for signed-in users, everybody else is sent to the login page. */
-    private fun askInstagram(cookies: String) = get("https://www.instagram.com/api/v1/accounts/edit/web_form_data/", cookies, MOBILE) {
-        // The public id of instagram.com's own web page.
-        setRequestProperty("X-IG-App-ID", "936619743392459")
-        setRequestProperty("X-Requested-With", "XMLHttpRequest")
-    }.let { (status, connection) ->
-        AppLog.add("Instagram session check: HTTP $status")
-        val body = (if (status < 400) connection.inputStream else connection.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
-        connection.disconnect()
-        val name = runCatching { JSONObject(body).child("form_data")?.text("username") }.getOrNull()
-        Answer(
-            signedOut(status, connection.getHeaderField("Location"), connection.headerFields["Set-Cookie"].orEmpty(), if (status in 400..499) body else ""),
-            cleanUsername(name),
-        )
+    /**
+     * Both addresses give data to signed-in users only. The first one sometimes answers with a web page instead,
+     * which also tells whether somebody is signed in; the second one makes up for a page that does not.
+     */
+    private fun askInstagram(cookies: String): SessionAnswer {
+        for (path in listOf("accounts/edit/web_form_data/", "accounts/current_user/?edit=true")) {
+            val (status, connection) = get("https://www.instagram.com/api/v1/$path", cookies, MOBILE) {
+                // The public id of instagram.com's own web page.
+                setRequestProperty("X-IG-App-ID", "936619743392459")
+                setRequestProperty("X-Requested-With", "XMLHttpRequest")
+            }
+            val body = (if (status < 400) connection.inputStream else connection.errorStream)?.use { it.readBytes().decodeToString() }.orEmpty()
+            val answer = instagramAnswer(status, connection.getHeaderField("Location"), connection.headerFields["Set-Cookie"].orEmpty(), body)
+            connection.disconnect()
+            // Only the kind of answer, never the name.
+            val kind = if (body.trimStart().startsWith("<")) "a web page" else if (body.isEmpty()) "nothing" else "data"
+            AppLog.add("Instagram session check (${path.substringBefore('?').trim('/').substringAfterLast('/')}): HTTP $status, $kind, ${answer.state}")
+            if (answer.state != SessionState.UNKNOWN) return answer
+        }
+        return SessionAnswer(SessionState.UNKNOWN)
     }
 
     /** facebook.com/me leads to the own profile, or to the login page. Like a browser, or Facebook answers 400. */
-    private fun askFacebook(cookies: String): Answer {
-        var login = false
+    private fun askFacebook(cookies: String): SessionAnswer {
         for ((url, browser) in listOf("https://www.facebook.com/me" to DESKTOP, "https://m.facebook.com/me" to MOBILE)) {
             val (status, connection) = get(url, cookies, browser) { browserHeaders() }
             val location = connection.getHeaderField("Location")
             connection.disconnect()
-            login = login || status in 300..399 && "/login" in location.orEmpty()
             val name = facebookName(location).takeIf { status in 300..399 }
             // Only the kind of answer, never the name.
             val kind = when {
@@ -52,10 +77,10 @@ internal class AccountCheck(private val vault: CookieVault) {
                 else -> location.substringAfter("://").substringBefore('?').substringAfter('/').substringBefore('/').take(20)
             }
             AppLog.add("Facebook session check (${url.substringAfter("//").substringBefore('.')}): HTTP $status, $kind")
-            if (name != null) return Answer(false, name)
-            if (login) break
+            if (name != null) return SessionAnswer(SessionState.VALID, name)
+            if (status in 300..399 && "/login" in location.orEmpty()) return SessionAnswer(SessionState.ENDED)
         }
-        return Answer(login, null)
+        return SessionAnswer(SessionState.UNKNOWN)
     }
 
     /** What a browser sends when a page is opened. */
@@ -86,7 +111,20 @@ internal class AccountCheck(private val vault: CookieVault) {
     }
 }
 
-internal fun signedOut(status: Int, location: String?, newCookies: List<String>, body: String) =
-    newCookies.any { "sessionid=deleted" in it.lowercase() } ||
-        status in 300..399 && "/accounts/login" in location.orEmpty() ||
-        status in 400..499 && "login_required" in body
+/** Every page of Instagram names the user it was made for; "0" is nobody. */
+private val PAGE_USER = Regex(""""(?:NON_FACEBOOK_USER_ID|IG_USER_EIMU)":"(\d+)"""")
+
+internal fun instagramAnswer(status: Int, location: String?, newCookies: List<String>, body: String): SessionAnswer {
+    // A session that is not accepted any more is taken back.
+    val takenBack = newCookies.any { Regex("""(?i)^\s*sessionid=("?"?|deleted)\s*(;|$)""").containsMatchIn(it) }
+    if (takenBack || status in 300..399 && "/accounts/login" in location.orEmpty() || status in 400..499 && "login_required" in body)
+        return SessionAnswer(SessionState.ENDED)
+    if (status != 200) return SessionAnswer(SessionState.UNKNOWN)
+    val json = runCatching { JSONObject(body) }.getOrNull()
+    if (json != null) {
+        val name = cleanUsername((json.child("form_data") ?: json.child("user"))?.text("username"))
+        return SessionAnswer(if (name == null) SessionState.UNKNOWN else SessionState.VALID, name)
+    }
+    val users = PAGE_USER.findAll(body).map { it.groupValues[1] }.toSet()
+    return SessionAnswer(if (users.isEmpty()) SessionState.UNKNOWN else if (users == setOf("0")) SessionState.ENDED else SessionState.VALID)
+}

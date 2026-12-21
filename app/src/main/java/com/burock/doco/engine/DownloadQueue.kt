@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
 
 enum class JobState {
     QUEUED,
@@ -160,9 +161,15 @@ class DownloadQueue(private val file: File) {
         val now = System.nanoTime()
         if (!important && now - savedAt < SAVE_EVERY) return
         savedAt = now
-        val fresh = File(file.path + ".new")
-        fresh.writeText(JSONArray(jobs.map(::toJson)).toString())
-        check(fresh.renameTo(file) || file.delete() && fresh.renameTo(file)) { "could not write $file" }
+        // On a full disk the app goes on with what it has in memory, and the next change tries again.
+        try {
+            val fresh = File(file.path + ".new")
+            fresh.writeText(JSONArray(jobs.map(::toJson)).toString())
+            if (!fresh.renameTo(file) && !(file.delete() && fresh.renameTo(file))) throw IOException("could not rename")
+        } catch (e: IOException) {
+            savedAt = 0
+            AppLog.add("The queue could not be written: $e")
+        }
     }
 
     /** A damaged file must not keep the app from starting, and one unreadable job must not cost the others. */

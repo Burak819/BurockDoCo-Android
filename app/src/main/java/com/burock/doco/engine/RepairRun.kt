@@ -19,6 +19,7 @@ internal class RepairRun(
     fun run(): Pair<SavedFile, RepairResult> {
         tools.prepare()
         // What an earlier run left is of no use: a half repaired file cannot be continued.
+        MediaSaver.finished(context, File(folder, SAVED_NOTE))
         folder.deleteRecursively()
         folder.mkdirs()
         val source = File(folder, "source")
@@ -73,8 +74,9 @@ internal class RepairRun(
         val name = "${fileStem(repair.name.substringBeforeLast('.'), room = 20)} ($suffix)"
         val size = result.length()
         val place = originalFolder(repair.uri)
-        val uri = place?.let { MediaSaver.saveBeside(context, result, name, plan.extension, plan.kind, it, stop) }
-            ?: MediaSaver.save(context, result, name, plan.extension, plan.kind, stop, Numbers.FROM_ONE)
+        val note = File(folder, SAVED_NOTE)
+        val uri = place?.let { MediaSaver.saveBeside(context, result, name, plan.extension, plan.kind, it, stop, note) }
+            ?: MediaSaver.save(context, result, name, plan.extension, plan.kind, stop, last = true, note, Numbers.FROM_ONE)
         return SavedFile(uri.toString(), plan.kind, plan.extension.uppercase(), size)
     }
 }

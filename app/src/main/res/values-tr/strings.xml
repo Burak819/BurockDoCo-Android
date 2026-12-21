@@ -329,7 +329,8 @@
     <string name="dl_clear">geçmişi temizle</string>
     <string name="dl_clear_hint">dosyalar silinmez</string>
     <string name="dl_clear_do">[temizle]</string>
-    <string name="dl_clear_sure">[emin misin?]</string>
+    <string name="dl_clear_title">temizle</string>
+    <string name="dl_clear_ask">İndirme geçmişindeki bütün kayıtlar silinir ve geri getirilemez. İndirdiğin dosyalar yerinde kalır.</string>
     <string name="dl_cleared">geçmiş temizlendi. dosyalar yerinde duruyor.</string>
 
     <!-- Settings · accounts -->
@@ -338,8 +339,8 @@
     <string name="ac_not_connected">bağlı değil</string>
     <string name="ac_remove">[kaldır]</string>
     <string name="ac_connect">[bağla]</string>
-    <string name="ac_again">[tekrar bağla]</string>
-    <string name="ac_expired">oturumun sona ermiş</string>
+    <string name="ac_again">[yeniden bağlan]</string>
+    <string name="ac_expired">oturumun süresi dolmuş</string>
     <string name="ac_instagram_for">gizli hesaplar ve hikâyeler için gerekli</string>
     <string name="ac_facebook_for">gruplardaki videolar için gerekli</string>
     <string name="ac_cookies">cookies.txt içe aktar</string>
@@ -367,13 +368,17 @@
     <string name="up_checking">denetleniyor…</string>
     <string name="up_current">güncel ✓</string>
     <string name="up_failed">güncellenemedi</string>
+    <string name="up_offline">internet yok</string>
+    <string name="up_check">[güncellemeleri denetle]</string>
+    <string name="up_app_do">[şimdi güncelle]</string>
+    <string name="up_not_checked">denetlenemedi</string>
+    <string name="up_own_build">resmi sürüm değil · kendini güncellemez</string>
     <string name="up_players">oynatıcı önbelleği</string>
     <string name="up_players_clear">[oynatıcı önbelleğini temizle]</string>
     <string name="up_players_hint">YouTube linklerini hızlandırır · YouTube sorun çıkarırsa boşalt</string>
     <string name="up_players_cleared">oynatıcı önbelleği temizlendi.</string>
     <string name="about_license">lisans</string>
     <string name="about_source">kaynak kodu</string>
-    <string name="about_source_soon">GitHub · ilk sürümle birlikte</string>
     <string name="about_licenses">[bileşen lisansları]</string>
     <string name="path_licenses">ayarlar/lisanslar</string>
     <string name="lic_title">LİSANSLAR</string>
@@ -410,4 +415,31 @@
         <item quantity="one">isteğe bağlı; vermezsen indirmeler ekran kapalıyken kesilebilir.</item>
         <item quantity="other">hepsi isteğe bağlı; vermezsen indirmeler ekran kapalıyken kesilebilir.</item>
     </plurals>
+
+    <!-- Update of the app itself -->
+    <string name="update_new">yeni sürüm var: %1$s</string>
+    <string name="update_notes">neler yeni: %1$s</string>
+    <string name="update_now">ŞİMDİ GÜNCELLE</string>
+    <string name="update_later">[sonra]</string>
+    <string name="update_downloading">güncelleme iniyor · %1$s</string>
+    <string name="update_verified">güncelleme doğrulandı.</string>
+    <string name="update_ready">Android\'in kurulum ekranında \"Güncelle\"ye bas · ayarların, hesapların ve geçmişin korunur</string>
+    <string name="update_working">Kurulum, süren indirmeleri keser. Bitmelerini bekleyebilir ya da kurduktan sonra kaldığı yerden devam ettirebilirsin.</string>
+    <string name="update_permission">Android, bir uygulamanın kurulum ekranını açabilmesi için bir kez izin istiyor. Açılan sayfada Burock DoCo\'ya izin verip geri dön. Uygulama bu izni sadece kendi güncellemeleri için kullanır.</string>
+    <string name="update_install">[ KUR ]</string>
+    <string name="update_failed">güncelleme kurulamadı.</string>
+    <string name="update_safe">Kullandığın sürüme bir şey olmadı.</string>
+    <string name="update_by_hand">[GitHub\'dan indir]</string>
+    <string name="update_done">%1$s sürümüne güncellendi</string>
+    <string name="update_err_network">İndirme tamamlanamadı, internet bağlantını kontrol et.</string>
+    <string name="update_err_not_verified">İnen dosya doğrulanamadı; gerçek Burock DoCo olmayabilir. Bu yüzden silindi ve kurulmadı.</string>
+
+    <!-- Back to the defaults -->
+    <string name="cancel">vazgeç</string>
+    <string name="reset_open">[varsayılan ayarlara dön]</string>
+    <string name="reset_title">varsayılan ayarlara dön</string>
+    <string name="reset_what">Sıfırlanır: tema ve özel renkler, mod, ekran yönü, dil (telefonun dili), indirme ayarları, panodaki link ve geçmişi tut.</string>
+    <string name="reset_kept">Korunur: bağlı hesaplar, geçmiş, indirilen dosyalar, kuyruk ve Android izinleri.</string>
+    <string name="reset_do">sıfırla</string>
+    <string name="reset_done">ayarlar varsayılana döndü.</string>
 </resources>

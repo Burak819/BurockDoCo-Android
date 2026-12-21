@@ -2,7 +2,11 @@
 *.jks
 *.keystore
 *.p12
+*.pfx
+*.pem
+*.key
 *.password
+.burockdoco-android/
 keystore.properties
 
 # Session cookies and local test files
@@ -20,6 +24,7 @@ captures/
 .cxx/
 *.apk
 *.aab
+/dist/
 
 # IDE / OS
 .idea/

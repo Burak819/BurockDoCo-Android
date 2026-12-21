@@ -54,14 +54,65 @@ class SessionAndUpdateTest {
         assertEquals(listOf("2026.12.12"), File(temp.root, "versions").list()!!.toList())
     }
 
+    private fun state(status: Int, location: String? = null, cookies: List<String> = emptyList(), body: String = "") =
+        instagramAnswer(status, location, cookies, body).state
+
     @Test
-    fun onlyClearAnswersMeanSignedOut() {
-        assertTrue(signedOut(302, "https://www.instagram.com/accounts/login/?next=x", emptyList(), ""))
-        assertTrue(signedOut(403, null, emptyList(), """{"message":"login_required"}"""))
-        assertTrue(signedOut(200, null, listOf("sessionid=deleted; path=/"), ""))
-        assertFalse(signedOut(200, null, listOf("csrftoken=x"), "{}"))
-        assertFalse(signedOut(429, null, emptyList(), "wait"))
-        assertFalse(signedOut(302, "https://www.instagram.com/challenge/", emptyList(), ""))
+    fun onlyClearAnswersMeanTheSessionHasEnded() {
+        assertEquals(SessionState.ENDED, state(302, "https://www.instagram.com/accounts/login/?next=x"))
+        assertEquals(SessionState.ENDED, state(403, body = """{"message":"login_required"}"""))
+        assertEquals(SessionState.ENDED, state(302, "https://www.instagram.com/", listOf("sessionid=deleted; path=/")))
+        assertEquals(SessionState.ENDED, state(401, cookies = listOf("csrftoken=x", "sessionid=\"\"; Max-Age=0"), body = """{"require_login":true}"""))
+        // Also comes when Instagram only wants less traffic.
+        assertEquals(SessionState.UNKNOWN, state(401, body = """{"message":"Please wait a few minutes","require_login":true}"""))
+        assertEquals(SessionState.UNKNOWN, state(200, cookies = listOf("csrftoken=x", "sessionid=new; path=/"), body = "{}"))
+        assertEquals(SessionState.UNKNOWN, state(429, body = "wait"))
+        assertEquals(SessionState.UNKNOWN, state(302, "https://www.instagram.com/challenge/"))
+    }
+
+    @Test
+    fun instagramTellsWhoIsSignedIn() {
+        assertEquals(SessionAnswer(SessionState.VALID, "some.one"), instagramAnswer(200, null, emptyList(), """{"form_data":{"username":"some.one"}}"""))
+        assertEquals(SessionAnswer(SessionState.VALID, "some.one"), instagramAnswer(200, null, emptyList(), """{"user":{"username":"some.one"}}"""))
+        // A web page instead of data is made for somebody or for nobody.
+        assertEquals(SessionState.VALID, state(200, body = """<html>{"NON_FACEBOOK_USER_ID":"178414","IG_USER_EIMU":"178414"}"""))
+        assertEquals(SessionState.ENDED, state(200, body = """<html>{"NON_FACEBOOK_USER_ID":"0","IG_USER_EIMU":"0"}"""))
+        assertEquals(SessionState.UNKNOWN, state(200, body = "<html>something else</html>"))
+    }
+
+    @Test
+    fun onceADay() {
+        val day = 24 * 3600 * 1000L
+        assertTrue(isDaySince(0, day * 20_000))
+        assertFalse(isDaySince(1000, 1000))
+        assertFalse(isDaySince(1000, 999 + day))
+        assertTrue(isDaySince(1000, 1000 + day))
+        // The phone's clock was set back.
+        assertTrue(isDaySince(5000, 1000))
+    }
+
+    private val list = """{"version":"1.0.1","versionCode":2,"size":65000000,"sha256":"${"Ab".repeat(32)}",
+        "url":"https://github.com/Burak819/BurockDoCo-Download/releases/download/android-v1.0.1/BurockDoCo-Android.apk",
+        "notes":{"tr":"yeni","en":"new"}}"""
+
+    @Test
+    fun readsTheListOfVersions() {
+        val release = AppRelease.parse(list)
+        assertEquals("1.0.1", release.version)
+        assertEquals(2, release.code)
+        assertEquals("ab".repeat(32), release.sha256)
+        assertEquals("yeni", release.notesIn("tr"))
+        assertEquals("new", release.notesIn("de"))
+        assertEquals("", AppRelease.parse(list.replace("notes", "other")).notesIn("tr"))
+    }
+
+    @Test
+    fun refusesAListThatIsNotAsItMustBe() {
+        listOf(
+            list.replace("https://github.com/Burak819/", "https://github.com/Somebody/"), list.replace("https:", "http:"),
+            list.replace("android-v1.0.1/", "../../x/"), list.replace("65000000", "0"), list.replace("65000000", "900000000000"),
+            list.replace("AbAb", "Ab"), list.replace("\"1.0.1\"", "\"<b>1</b>\""), list.replace("versionCode", "code"), "", "[]", "<html>",
+        ).forEach { bad -> assertTrue(bad, runCatching { AppRelease.parse(bad) }.isFailure) }
     }
 
     @Test

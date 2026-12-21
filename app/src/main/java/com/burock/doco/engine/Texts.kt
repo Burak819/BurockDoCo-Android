@@ -57,6 +57,10 @@ fun formatSize(context: Context, bytes: Double): String = when {
     else -> String.format(context.locale, "%.2f GB", bytes / 1_000_000_000)
 }
 
+/** "tr" → "Türkçe" in Turkish, "Turkish" in English; null if nobody knows the language. */
+fun formatLanguage(context: Context, code: String): String? =
+    Locale.forLanguageTag(code).getDisplayLanguage(context.locale).takeIf { it.isNotEmpty() && it != code }
+
 /** "12:04", "1:02:04" */
 fun formatTime(seconds: Double): String {
     val s = Math.round(seconds)

@@ -80,6 +80,8 @@ import com.burock.doco.engine.Platform
 import com.burock.doco.engine.PostItem
 import com.burock.doco.engine.SAVE_FOLDER
 import com.burock.doco.engine.SubtitleChoice
+import com.burock.doco.engine.UpdatePhase
+import com.burock.doco.engine.formatLanguage
 import com.burock.doco.engine.formatSize
 import com.burock.doco.engine.formatTime
 import com.burock.doco.engine.tierBadge
@@ -93,7 +95,10 @@ fun DownloadPage(model: DownloadModel, layout: Layout) {
     val reading by model.reading.collectAsState()
     val options by model.options.collectAsState()
     val offer by model.offer.collectAsState()
+    val settings by model.settings.collectAsState()
     val online by Downloads.online.collectAsState()
+    // An update that was started must be seen everywhere.
+    if (!compact(layout, link) || Downloads.appUpdate.status.collectAsState().value.phase > UpdatePhase.CHECKING) UpdateBand()
     if (!online) DocoText("> " + stringResource(R.string.offline), color = LocalDocoColors.current.danger, size = 12, lineHeight = 18.sp)
     // A phone on its side has no room for the title next to the choices.
     if (!compact(layout, link)) CursorTitle("BUROCK_DOCO", layout.pick(26, 24, 30))
@@ -105,7 +110,7 @@ fun DownloadPage(model: DownloadModel, layout: Layout) {
         is Reading.Busy -> BusyCard(now.platform)
         is Reading.Offline -> OfflineCard(now.link.platform, options, model::choose)
         is Reading.Failed -> FailedCard(now, model)
-        is Reading.Ready -> LinkState(now.info, options, layout, model::choose)
+        is Reading.Ready -> LinkState(now.info, options, layout, settings.turkishAudio, model::choose)
     }
 }
 
@@ -156,7 +161,10 @@ fun LastDownload(size: Int) {
 fun YtDlpMark(size: Int, withVersion: Boolean) {
     val c = LocalDocoColors.current
     val status by Downloads.ytDlp.collectAsState()
+    val online by Downloads.online.collectAsState()
     val name = listOfNotNull("yt-dlp", status.version.takeIf { withVersion }).joinToString(" ")
+    // Without internet there is no update either, and the page says so already.
+    if (status.current == false && !online) return DocoText(name, color = c.dim, size = size)
     val (sign, meaning) = when (status.current) {
         null -> "…" to R.string.ytdlp_checking
         true -> "✓" to R.string.ytdlp_current
@@ -241,13 +249,14 @@ private fun EmptyState(model: DownloadModel, offer: String?, layout: Layout) {
     val added by model.added.collectAsState()
     val title by model.addedTitle.collectAsState()
     val status by Downloads.ytDlp.collectAsState()
+    val online by Downloads.online.collectAsState()
     val hint = @Composable { DocoText(stringResource(R.string.share_hint), color = c.muted, size = 12, lineHeight = 22.sp) }
     added?.let { AddedCard(title, qualityLabel(context, it)) }
     if (offer == null) hint() else BoxWithConstraints(Modifier.fillMaxWidth()) {
         val beside = layout == Layout.MEDIUM && maxWidth >= 520.dp * fontScale()
         TwoColumns(beside, 16.dp, 1f, left = { OfferCard(offer, model) }) { hint() }
     }
-    if (status.current == false)
+    if (status.current == false && online)
         DocoText("> " + stringResource(R.string.ytdlp_note, status.version ?: "?"), color = c.muted, size = 12, lineHeight = 20.sp)
 }
 
@@ -367,14 +376,14 @@ private fun FailedCard(failed: Reading.Failed, model: DownloadModel) {
 private typealias Change = (Options.() -> Options) -> Unit
 
 @Composable
-private fun LinkState(info: MediaInfo, options: Options, layout: Layout, choose: Change) = BoxWithConstraints(Modifier.fillMaxWidth()) {
+private fun LinkState(info: MediaInfo, options: Options, layout: Layout, turkish: Boolean, choose: Change) = BoxWithConstraints(Modifier.fillMaxWidth()) {
     val left = layout.pick(0, 250, 300).dp
     // Beside the preview the choices need about 280 dp, more with a larger font.
     if (layout != Layout.NARROW && maxWidth >= left + 28.dp + 280.dp * fontScale()) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(layout.pick(0, 18, 28).dp)) {
             Column(Modifier.width(left), Arrangement.spacedBy(10.dp)) {
-                if (layout == Layout.WIDE) BigPreview(info) else {
-                    SmallPreview(info)
+                if (layout == Layout.WIDE) BigPreview(info, turkish) else {
+                    SmallPreview(info, turkish)
                     KindGroup(info, options, true, choose)
                     ExtraGroup(info, options, true, choose)
                 }
@@ -386,7 +395,7 @@ private fun LinkState(info: MediaInfo, options: Options, layout: Layout, choose:
             }
         }
     } else Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
-        SmallPreview(info)
+        SmallPreview(info, turkish)
         Box(Modifier.height(6.dp))
         KindGroup(info, options, false, choose)
         MoreGroups(info, options, FormatNames.SHORT, choose)
@@ -403,7 +412,7 @@ private fun PreviewBox(url: String?, modifier: Modifier, size: Int) =
     }
 
 @Composable
-private fun SmallPreview(info: MediaInfo) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+private fun SmallPreview(info: MediaInfo, turkish: Boolean) = Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
     val c = LocalDocoColors.current
     PreviewBox(info.thumbnail, Modifier.size(120.dp, 68.dp), 10)
     Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
@@ -411,16 +420,21 @@ private fun SmallPreview(info: MediaInfo) = Row(Modifier.fillMaxWidth(), Arrange
         val facts = listOfNotNull(info.platform.displayName, info.duration?.let(::formatTime), info.channel.takeIf { info.isPost })
         DocoText(facts.joinToString(" · "), color = c.muted, size = 11, lineHeight = 16.sp)
         val more = if (info.items.isEmpty()) listOfNotNull(
-            languagesOf(info)?.let { stringResource(R.string.audio_is, it) },
+            languagesOf(info, turkish)?.let { stringResource(R.string.audio_is, it) },
             subtitlesOf(info)?.let { stringResource(R.string.subtitles_are, it) },
         ).joinToString(" · ") else contentOf(info)
         if (more.isNotEmpty()) DocoText(more, color = c.muted, size = 11, lineHeight = 16.sp)
     }
 }
 
-/** "3 dil" */
+/** "Türkçe · 25 dil": the one that will be downloaded and how many there are. */
 @Composable
-private fun languagesOf(info: MediaInfo) = info.audioLanguages.size.takeIf { it > 1 }?.let { pluralStringResource(R.plurals.languages, it, it) }
+private fun languagesOf(info: MediaInfo, turkish: Boolean): String? {
+    val count = info.audioLanguages.size
+    if (count < 2) return null
+    val chosen = info.soundLanguage(turkish)?.let { formatLanguage(LocalContext.current, it) }
+    return listOfNotNull(chosen, pluralStringResource(R.plurals.languages, count, count)).joinToString(" · ")
+}
 
 /** "TR, EN": the ones the app can add. */
 private fun subtitlesOf(info: MediaInfo) =
@@ -438,11 +452,11 @@ private fun contentOf(info: MediaInfo): String {
 }
 
 @Composable
-private fun BigPreview(info: MediaInfo) {
+private fun BigPreview(info: MediaInfo, turkish: Boolean) {
     val c = LocalDocoColors.current
     PreviewBox(info.thumbnail, Modifier.fillMaxWidth().aspectRatio(16 / 9f), 12)
     BasicText(info.title, style = docoStyle(c.text, 16, FontWeight.Bold, 22.sp), maxLines = 3, overflow = TextOverflow.Ellipsis)
-    val sound = listOfNotNull(languagesOf(info), subtitlesOf(info)?.let { "${stringResource(R.string.subtitles)} $it" }).joinToString(" · ")
+    val sound = listOfNotNull(languagesOf(info, turkish), subtitlesOf(info)?.let { "${stringResource(R.string.subtitles)} $it" }).joinToString(" · ")
     val facts = listOfNotNull(
         stringResource(R.string.fact_site) to info.platform.displayName,
         info.duration?.let { stringResource(R.string.fact_length) to formatTime(it) },

@@ -1,8 +1,6 @@
 package com.burock.doco.ui
 
 import android.content.Context
-import android.content.Intent
-import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -21,7 +19,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.net.toUri
 import com.burock.doco.R
 import org.json.JSONArray
 import org.json.JSONObject
@@ -65,8 +62,7 @@ fun LicensesPage(layout: Layout, back: () -> Unit) {
                         val shown = open == component.name
                         LinkText(stringResource(if (shown) R.string.lic_hide else R.string.lic_show), 12) { open = if (shown) null else component.name }
                         LinkText("[${stringResource(R.string.about_source)}]", 12, muted = true) {
-                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, component.source.toUri())) }
-                                .onFailure { Toast.makeText(context, component.source, Toast.LENGTH_LONG).show() }
+                            openPage(context, component.source)
                         }
                     }
                 }

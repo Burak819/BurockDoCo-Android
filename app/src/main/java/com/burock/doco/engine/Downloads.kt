@@ -11,6 +11,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.core.net.toUri
 import com.burock.doco.R
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -49,10 +50,16 @@ object Downloads {
     private lateinit var workFolder: File
     private lateinit var connection: Connection
     private lateinit var vault: CookieVault
+    private lateinit var accountCheck: AccountCheck
+    private lateinit var runs: Runs
     private lateinit var keepsHistory: suspend () -> Boolean
     lateinit var queue: DownloadQueue
         private set
     lateinit var history: History
+        private set
+
+    /** Newer versions of the app itself. */
+    lateinit var appUpdate: AppUpdater
         private set
 
     val ytDlp get() = updater.status
@@ -62,8 +69,10 @@ object Downloads {
     private val setupState = MutableStateFlow(SetupStep.PROGRAMS)
     val setup: StateFlow<SetupStep> = setupState
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val running = mutableMapOf<Long, StopSignal>()
+    /** Something small that fails here, for example on a full disk, must not end the app with its downloads. */
+    private val scope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, e -> AppLog.add("Unexpected: ${e.stackTraceToString()}") },
+    )
 
     /** Answers the download screen already got, so that the same link is not read twice. */
     private val answers = mutableMapOf<Long, Pair<Post, Long>>()
@@ -75,18 +84,23 @@ object Downloads {
         workFolder = File(app.noBackupFilesDir, "work")
         tools = Toolbox(app)
         vault = CookieVault(app)
-        extractor = Extractor(tools, vault) { user -> ContextCompat.getContextForLanguage(app).getString(R.string.story_of, user) }
+        accountCheck = AccountCheck(app, vault)
+        extractor = Extractor(tools, vault, accountCheck) { user -> ContextCompat.getContextForLanguage(app).getString(R.string.story_of, user) }
         updater = YtDlpUpdater(app, tools)
+        appUpdate = AppUpdater(app)
         queue = DownloadQueue(File(app.noBackupFilesDir, "queue.json"))
+        runs = Runs(queue, MAX_RUNNING) { signal -> scope.launch { signal.stop() } }
         history = History(app, scope)
         queue.recover(lastExit(), System.currentTimeMillis())
         scope.launch {
-            val known = queue.jobs.value.map { "${it.id}" }
-            workFolder.listFiles().orEmpty().filter { it.name !in known }.forEach { it.deleteRecursively() }
+            val open = queue.jobs.value.filter { it.state != JobState.DONE }.map { "${it.id}" }
+            workFolder.listFiles().orEmpty().filter { it.name !in open }.forEach { discard(it, withFiles = false) }
             // The list of finished downloads from before there was a database.
             File(app.filesDir, "history.json").delete()
             vault.open()
+            appUpdate.cleanUp()
         }
+        LoginActivity.wipeLeftovers(app)
         connection = Connection(app, ::connectionChanged) { queue.jobs.value.any { it.state.isRunning } }
         connection.watch()
     }
@@ -118,10 +132,7 @@ object Downloads {
         startService()
     }
 
-    fun pause(id: Long) {
-        queue.update(id) { if (it.state.isOpen) it.copy(state = JobState.PAUSED, speed = null, eta = null, waitedOut = false) else it }
-        stop(id)
-    }
+    fun pause(id: Long) = runs.pause(id)
 
     /** Goes on where a stopped download ended; starts a failed one again. */
     fun resume(id: Long) {
@@ -140,18 +151,37 @@ object Downloads {
         if (job?.state == JobState.WAITING) giveUpLater()
     }
 
-    /** Ends a job and forgets it with everything it had fetched; finished ones only leave the list. */
-    fun remove(id: Long) {
-        (queue.get(id)?.work as? Repair)?.let(::release)
-        queue.remove(id)
+    /**
+     * Ends a job and forgets it with everything it had fetched, also the items of a post that were already saved. One
+     * that is done stays as it is, also if that happened in the same moment: its files are in the gallery and it
+     * belongs into the history.
+     */
+    fun cancel(id: Long) {
+        val job = queue.get(id) ?: return
+        if (!runs.cancel(id)) return AppLog.add("Job $id was already done, nothing to cancel")
+        (job.work as? Repair)?.let(::release)
         synchronized(answers) { answers.remove(id) }
         // A running one cleans up when its programs have ended.
-        if (!stop(id)) scope.launch { File(workFolder, "$id").deleteRecursively() }
+        // Taking a failed one off the list is no "cancel": what it had saved stays.
+        if (!runs.isRunning(id)) scope.launch { discard(File(workFolder, "$id"), withFiles = job.state != JobState.FAILED) }
     }
 
-    /** Every time the app comes to the screen: yt-dlp's weekly update, and what still waits in the queue. */
+    /** Removes the work [folder] of a job and what was being saved, [withFiles] also what was saved completely. */
+    private fun discard(folder: File, withFiles: Boolean) {
+        (folder.listFiles().orEmpty().filter { it.isDirectory } + folder).forEach { part ->
+            val saved = MediaSaver.finished(app, File(part, SAVED_NOTE))
+            if (withFiles && saved != null) MediaSaver.delete(app, "$saved")
+        }
+        folder.deleteRecursively()
+    }
+
+    /** Takes the finished downloads off the list; their files and the history stay. */
+    fun clearDone() = queue.jobs.value.filter { it.state == JobState.DONE }.forEach { queue.remove(it.id) }
+
+    /** Every time the app comes to the screen: looks for updates that are due, and what still waits in the queue. */
     fun onAppVisible() {
         setUp()
+        if (online.value) scope.launch { appUpdate.check(force = false) }
         if (online.value) queue.connectionBack()
         if (queue.jobs.value.any { it.state == JobState.QUEUED }) startService()
     }
@@ -166,7 +196,7 @@ object Downloads {
                     if (!tools.jsEngineStarts()) AppLog.add("The script engine does not start")
                     setupState.value = SetupStep.YT_DLP
                 }
-                updater.check(force = false)
+                updater.check(force = false, online.value)
                 // A second call comes back at once while the first one is still updating.
                 if (ytDlp.value.current != null) setupState.compareAndSet(SetupStep.YT_DLP, SetupStep.DONE)
             } catch (e: Exception) {
@@ -177,7 +207,16 @@ object Downloads {
     }
 
     fun updateYtDlp() {
-        scope.launch { updater.check(force = true) }
+        scope.launch { updater.check(force = true, online.value) }
+    }
+
+    /** The user asks for a newer version of the app. */
+    fun checkForAppUpdate() {
+        scope.launch { appUpdate.check(force = true) }
+    }
+
+    fun startAppUpdate() {
+        scope.launch { appUpdate.start() }
     }
 
     /** Bytes of the prepared YouTube players. */
@@ -199,10 +238,10 @@ object Downloads {
 
     // ------------------------------------------------------------------ accounts
 
-    /** Keeps a session and asks the site for the user's name. */
+    /** Keeps a session and asks the site for the user's name. Throws if Android cannot encrypt it. */
     internal fun connect(platform: Platform, cookies: String, imported: Boolean) {
         vault.save(platform, Session(cookies, Account(imported = imported)))
-        scope.launch { checkAccount(platform) }
+        scope.launch { accountCheck.check(platform) }
     }
 
     /** The account name the login page told. */
@@ -210,16 +249,9 @@ object Downloads {
         vault.update(platform) { copy(username = username, expired = false) }
     }
 
-    /** Looks whether the sessions still work, for the settings. */
+    /** For the settings: looks whether the sessions still work, but only once a day. */
     fun checkAccounts() {
-        scope.launch { accounts.value.keys.forEach(::checkAccount) }
-    }
-
-    private fun checkAccount(platform: Platform) {
-        val answer = AccountCheck(vault).ask(platform)
-        // Without a clear answer everything stays as it is.
-        if (answer.signedOut) vault.update(platform) { copy(expired = true) }
-        else if (answer.username != null) vault.update(platform) { copy(username = answer.username, expired = false) }
+        if (online.value) scope.launch { accounts.value.keys.filter { accountCheck.isDue(it) }.forEach { accountCheck.check(it) } }
     }
 
     /** Forgets the account with everything a login page has left. Main thread only. */
@@ -242,7 +274,11 @@ object Downloads {
             throw EngineError(ErrorCode.FILE_GONE, detail = e.javaClass.simpleName)
         }
         val sessions = importedSessions(text, System.currentTimeMillis() / 1000)
-        sessions.forEach { (platform, cookies) -> connect(platform, cookies, imported = true) }
+        try {
+            sessions.forEach { (platform, cookies) -> connect(platform, cookies, imported = true) }
+        } catch (e: Exception) {
+            throw EngineError(ErrorCode.INTERNAL, detail = e.javaClass.simpleName)
+        }
         sessions.keys
     }
 
@@ -258,18 +294,13 @@ object Downloads {
     /** Starts waiting downloads while there is room. */
     internal fun pump() {
         while (true) {
-            val (job, stop) = synchronized(running) {
-                if (running.size >= MAX_RUNNING) return
-                // One that was just paused may still be ending.
-                val next = queue.startNext(running.keys) ?: return
-                next to StopSignal().also { running[next.id] = it }
-            }
+            val (job, stop) = runs.startNext() ?: return
             scope.launch {
                 try {
                     run(job, stop)
                 } finally {
-                    synchronized(running) { running.remove(job.id) }
-                    if (queue.get(job.id) == null) File(workFolder, "${job.id}").deleteRecursively()
+                    runs.ended(job.id)
+                    if (queue.get(job.id) == null) discard(File(workFolder, "${job.id}"), withFiles = stop.stopped)
                     pump()
                 }
             }
@@ -281,16 +312,20 @@ object Downloads {
         queue.jobs.value.filter { it.state.isOpen }.forEach { job ->
             // Links that were added without internet start when the app is opened with it.
             queue.update(job.id) { if (it.state == JobState.WAITING && !it.started) it.copy(waitedOut = true) else it.interrupted(reason) }
-            stop(job.id)
+            runs.stop(job.id)
         }
     }
 
     // ------------------------------------------------------------------ the internet connection
 
     private fun connectionChanged(online: Boolean) {
-        if (online) return connectionIsBack()
+        if (online) {
+            // yt-dlp's update has just failed for want of it.
+            if (ytDlp.value.current == false) setUp()
+            return connectionIsBack()
+        }
         // Not yt-dlp's own patience of several minutes: it would not notice when the connection is back.
-        queue.connectionLost(System.currentTimeMillis()).forEach(::stop)
+        queue.connectionLost(System.currentTimeMillis()).forEach(runs::stop)
         giveUpLater()
     }
 
@@ -388,14 +423,6 @@ object Downloads {
     /** Gives back the lasting permission for a file the user chose; Android grants only so many. */
     private fun release(repair: Repair) {
         runCatching { app.contentResolver.releasePersistableUriPermission(repair.uri.toUri(), Intent.FLAG_GRANT_READ_URI_PERMISSION) }
-    }
-
-    /** False if it was not running. */
-    private fun stop(id: Long): Boolean {
-        val signal = synchronized(running) { running[id] } ?: return false
-        // Finding the programs takes a moment, and the screens call this.
-        scope.launch { signal.stop() }
-        return true
     }
 
     private fun startService(refused: () -> Unit = { interruptAll(Interruption.BACKGROUND) }) {

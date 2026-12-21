@@ -2,6 +2,7 @@ package com.burock.doco.data
 
 import android.content.Context
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
+import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -9,11 +10,22 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.burock.doco.engine.AppLog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 
 private val Context.dataStore by preferencesDataStore("settings", ReplaceFileCorruptionHandler { emptyPreferences() })
+
+/** On a full disk a change counts only until the app is closed. */
+private suspend fun Context.saveSettings(change: (MutablePreferences) -> Unit) {
+    try {
+        dataStore.edit { change(it) }
+    } catch (e: IOException) {
+        AppLog.add("The settings could not be saved: $e")
+    }
+}
 
 /** Settings on disk. The language is not here: Android keeps it per app (see AppCompatDelegate). */
 class SettingsStore(private val context: Context) {
@@ -33,7 +45,7 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun saveAppearance(a: Appearance) {
-        context.dataStore.edit {
+        context.saveSettings {
             it[MODE] = a.mode.name
             it[DARK_THEME] = a.darkTheme.name
             it[LIGHT_THEME] = a.lightTheme.name
@@ -57,7 +69,7 @@ class SettingsStore(private val context: Context) {
     }
 
     suspend fun saveDownloads(d: DownloadSettings) {
-        context.dataStore.edit {
+        context.saveSettings {
             it[BEST] = d.best
             it[QUALITY] = d.quality
             it[CLIPBOARD] = d.clipboard

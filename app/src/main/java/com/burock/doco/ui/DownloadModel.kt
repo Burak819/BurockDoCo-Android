@@ -101,6 +101,12 @@ class DownloadModel(app: Application, private val saved: SavedStateHandle) : And
         lookAtClipboard()
     }
 
+    /** The settings' defaults, also for a link that is open. */
+    fun reset() {
+        change { DownloadSettings() }
+        choose { defaults() }
+    }
+
     /** Waits a moment while the user types; a complete link starts at once. */
     fun setLink(text: String, typed: Boolean) {
         if (text == link.value && readingState.value !is Reading.Failed) return

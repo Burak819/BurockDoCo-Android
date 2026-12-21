@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Mutex
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
@@ -33,7 +34,7 @@ class YtDlpUpdater(context: Context, private val tools: Toolbox) {
     val status: StateFlow<YtDlpStatus> = state
 
     /** With [force] also before the week is over. Blocks; call it off the main thread. */
-    fun check(force: Boolean, now: Long = System.currentTimeMillis()) {
+    fun check(force: Boolean, online: Boolean, now: Long = System.currentTimeMillis()) {
         if (!running.tryLock()) return
         try {
             tools.prepare()
@@ -44,7 +45,7 @@ class YtDlpUpdater(context: Context, private val tools: Toolbox) {
                 return
             }
             state.value = YtDlpStatus(old, null)
-            val error = runCatching(::update).exceptionOrNull()
+            val error = if (online) runCatching(::update).exceptionOrNull() else IOException("no internet")
             if (error == null) stamp.writeText(now.toString()) else AppLog.add("yt-dlp could not be updated: ${error.message ?: error}")
             val new = tools.ytDlpFiles.version()
             state.value = YtDlpStatus(new, error == null, previous = old.takeIf { it != new })

@@ -150,8 +150,12 @@ val fetchYtDlp = tasks.register<FetchYtDlp>("fetchYtDlp") {
 }
 
 // The app ships for arm64 phones only. The PC emulator cannot run its arm64 programs, so
-// `-Pemulator` turns the debug build into an x86_64 copy for testing there.
-val debugAbi = if (providers.gradleProperty("emulator").isPresent) "x86_64" else "arm64-v8a"
+// `-Pemulator` turns a build into an x86_64 copy for testing there.
+val abi = if (providers.gradleProperty("emulator").isPresent) "x86_64" else "arm64-v8a"
+
+// Both come from scripts/build-release.ps1. Without them a release build stays unsigned.
+val keystore = providers.environmentVariable("DOCO_KEYSTORE")
+val keystorePassword = providers.environmentVariable("DOCO_KEYSTORE_PASSWORD")
 
 android {
     namespace = "com.burock.doco"
@@ -163,17 +167,25 @@ android {
         minSdk = 29
         targetSdk = 37
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
+    }
+    signingConfigs {
+        if (keystorePassword.isPresent) create("release") {
+            storeFile = file(keystore.get())
+            storePassword = keystorePassword.get()
+            keyAlias = "burockdoco"
+            keyPassword = keystorePassword.get()
+        }
     }
     buildTypes {
         debug {
-            // Can sit next to the signed app later.
+            // Can sit next to the signed app.
             applicationIdSuffix = ".debug"
-            ndk { abiFilters += debugAbi }
+            ndk { abiFilters += abi }
         }
         release {
-            // Unsigned until the real signing key exists.
-            ndk { abiFilters += "arm64-v8a" }
+            ndk { abiFilters += abi }
+            signingConfig = signingConfigs.findByName("release")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))

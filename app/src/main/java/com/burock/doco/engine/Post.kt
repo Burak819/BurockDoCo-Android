@@ -1,6 +1,7 @@
 package com.burock.doco.engine
 
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.io.File
@@ -34,6 +35,8 @@ data class MediaInfo(
     val autoSubtitles: List<String> = emptyList(),
     /** Languages of the audio tracks when there is more than one. */
     val audioLanguages: List<String> = emptyList(),
+    /** The one the video was made in, if the site tells. */
+    val originalLanguage: String? = null,
     /** Items of a post with several items or with photos; empty for a single video. */
     val items: List<PostItem> = emptyList(),
     /** The post has a sound of its own (TikTok photo slideshow). */
@@ -41,7 +44,10 @@ data class MediaInfo(
     val isGif: Boolean = false,
     /** The link is an Instagram story of this user. */
     val storyOf: String? = null,
-)
+) {
+    /** The language of the sound that will be downloaded: null if there is no choice or the site does not tell. */
+    fun soundLanguage(turkish: Boolean) = if (audioLanguages.isEmpty()) null else if (turkish && "tr" in audioLanguages) "tr" else originalLanguage
+}
 
 // ------------------------------------------------------------------ yt-dlp
 
@@ -102,7 +108,12 @@ class YtDlpResult(val entries: List<Entry?>, val title: String? = null, val chan
 
 fun parseYtDlp(output: String, platform: Platform): YtDlpResult {
     // "null" when it read nothing (an X post without a video).
-    val json = JSONTokener(output).nextValue() as? JSONObject ?: return YtDlpResult(emptyList())
+    val json = try {
+        JSONTokener(output).nextValue() as? JSONObject ?: return YtDlpResult(emptyList())
+    } catch (_: JSONException) {
+        // Its message would hold the whole answer, with the addresses and cookies in it.
+        throw EngineError(ErrorCode.INTERNAL, platform, "yt-dlp's answer is damaged, ${output.length} characters")
+    }
     if (json.text("_type") != "playlist") return YtDlpResult(listOf(parseEntry(json, platform)))
     return YtDlpResult(
         json.list("entries").map { item ->
@@ -255,6 +266,7 @@ fun buildPost(url: String, platform: Platform, yt: YtDlpResult?, gallery: Galler
         subtitles = single?.subtitles?.manual.orEmpty().map(::languageBase).distinct(),
         autoSubtitles = single?.subtitles?.auto.orEmpty().map(::languageBase).distinct(),
         audioLanguages = languages.takeIf { it.size > 1 }.orEmpty(),
+        originalLanguage = single?.formats.orEmpty().find { it.isAudioOnly && it.isOriginalLanguage }?.language2,
         items = if (single != null) emptyList() else entries.zip(thumbnails) { e, thumbnail ->
             PostItem(e.index, e.isVideo, thumbnail, (e.source as? Source.YtDlp)?.entry?.duration, e.isGif)
         },

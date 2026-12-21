@@ -14,7 +14,9 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.burock.doco.R
@@ -33,6 +35,9 @@ class LoginActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Keeps the password out of screenshots and the recent apps list.
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // From here on the page may write cookies; if the app is killed, its next start wipes them.
+        open++
+        leftovers(this).edit(commit = true) { putBoolean(LEFTOVERS, true) }
         web = WebView(this)
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
@@ -61,7 +66,13 @@ class LoginActivity : ComponentActivity() {
         val text = netscape(cookies, platform, now)
         if (!hasSession(parseCookies(text), platform, now)) return
         done = true
-        Downloads.connect(platform, text, imported = false)
+        try {
+            Downloads.connect(platform, text, imported = false)
+        } catch (e: Exception) {
+            AppLog.add("$platform: the session could not be kept: ${e.javaClass.name}")
+            Toast.makeText(this, R.string.err_internal, Toast.LENGTH_LONG).show()
+            return close()
+        }
         AppLog.add("$platform: signed in, ${cookies.size} cookies kept encrypted")
         setResult(RESULT_OK)
         // The site's own pages are not for this app: while the name is asked for, only a short line shows.
@@ -113,15 +124,16 @@ class LoginActivity : ComponentActivity() {
     private fun close() {
         if (isFinishing) return
         web.stopLoading()
-        wipeCookies()
+        wipeCookies(this)
         finish()
     }
 
     override fun onDestroy() {
         if (isFinishing) web.clearCache(true)
         web.destroy()
+        open--
         // Once more without the page: until it is gone, it can still write cookies.
-        if (isFinishing) wipeCookies()
+        if (isFinishing) wipeCookies(this)
         super.onDestroy()
     }
 
@@ -178,15 +190,32 @@ class LoginActivity : ComponentActivity() {
         fun intent(context: Context, platform: Platform): Intent = Intent(context, LoginActivity::class.java).putExtra(PLATFORM, platform.name)
 
         /** WebView keeps its own copy of the session unencrypted, so nothing of it stays. */
-        private fun wipeCookies() {
+        private fun wipeCookies(context: Context) {
+            val app = context.applicationContext
             val manager = CookieManager.getInstance()
-            manager.removeAllCookies { manager.flush() }
             WebStorage.getInstance().deleteAllData()
+            manager.removeAllCookies {
+                manager.flush()
+                if (open == 0) leftovers(app).edit { remove(LEFTOVERS) }
+            }
+        }
+
+        /** Pages that are open right now. Main thread only, as everything here. */
+        private var open = 0
+        private const val LEFTOVERS = "login_open"
+
+        private fun leftovers(context: Context) = context.getSharedPreferences("engine", MODE_PRIVATE)
+
+        /** For the start of the app: it may have been killed while a login page was open. */
+        fun wipeLeftovers(context: Context) {
+            if (!leftovers(context).getBoolean(LEFTOVERS, false)) return
+            AppLog.add("A sign-in page did not end properly, removing what it left")
+            wipe(context)
         }
 
         /** Everything a login page may have left, for "remove". Main thread only. */
         fun wipe(context: Context) {
-            wipeCookies()
+            wipeCookies(context)
             WebView(context).apply {
                 clearCache(true)
                 destroy()

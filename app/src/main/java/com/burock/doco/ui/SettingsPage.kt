@@ -32,6 +32,7 @@ fun SettingsPage(
     appearance: Appearance, systemDark: Boolean, layout: Layout,
     update: (Appearance.() -> Appearance) -> Unit, openCustomTheme: () -> Unit,
     downloads: DownloadSettings, change: (DownloadSettings.() -> DownloadSettings) -> Unit, openLicenses: () -> Unit,
+    ask: (Question) -> Unit, startUpdate: () -> Unit,
 ) {
     PageTitle(stringResource(R.string.nav_settings), layout.pick(22, 20, 30))
     BoxWithConstraints {
@@ -40,10 +41,13 @@ fun SettingsPage(
         val gap = layout.pick(28, 28, 36).dp
         Column(verticalArrangement = Arrangement.spacedBy(layout.pick(16, 18, 22).dp)) {
             TwoColumns(two, gap, 1f, left = { AppearanceSection(appearance, systemDark, update, openCustomTheme) }) {
-                DownloadSection(downloads, change)
+                DownloadSection(downloads, change) { ask(Question.CLEAR_HISTORY) }
             }
             TwoColumns(two, gap, 1f, left = { AccountSection() }) { BackgroundSection() }
-            TwoColumns(two, gap, 1f, left = { UpdateSection() }) { AboutSection(openLicenses) }
+            TwoColumns(two, gap, 1f, left = { UpdateSection(startUpdate) }) {
+                LinkText(stringResource(R.string.reset_open)) { ask(Question.RESET) }
+                AboutSection(openLicenses)
+            }
         }
     }
 }

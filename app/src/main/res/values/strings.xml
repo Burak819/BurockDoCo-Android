@@ -330,7 +330,8 @@
     <string name="dl_clear">clear history</string>
     <string name="dl_clear_hint">files are not deleted</string>
     <string name="dl_clear_do">[clear]</string>
-    <string name="dl_clear_sure">[are you sure?]</string>
+    <string name="dl_clear_title">clear</string>
+    <string name="dl_clear_ask">Every entry of the download history will be deleted and cannot be brought back. The files you downloaded stay where they are.</string>
     <string name="dl_cleared">history cleared. the files are still there.</string>
 
     <!-- Settings · accounts -->
@@ -339,7 +340,7 @@
     <string name="ac_not_connected">not connected</string>
     <string name="ac_remove">[remove]</string>
     <string name="ac_connect">[connect]</string>
-    <string name="ac_again">[connect again]</string>
+    <string name="ac_again">[reconnect]</string>
     <string name="ac_expired">your session has expired</string>
     <string name="ac_instagram_for">needed for private accounts and stories</string>
     <string name="ac_facebook_for">needed for videos in groups</string>
@@ -368,13 +369,17 @@
     <string name="up_checking">checking…</string>
     <string name="up_current">up to date ✓</string>
     <string name="up_failed">could not be updated</string>
+    <string name="up_offline">no internet</string>
+    <string name="up_check">[check for updates]</string>
+    <string name="up_app_do">[update now]</string>
+    <string name="up_not_checked">could not be checked</string>
+    <string name="up_own_build">not an official version · does not update itself</string>
     <string name="up_players">player cache</string>
     <string name="up_players_clear">[clear player cache]</string>
     <string name="up_players_hint">makes YouTube links open faster · empty it if YouTube causes trouble</string>
     <string name="up_players_cleared">player cache cleared.</string>
     <string name="about_license">license</string>
     <string name="about_source">source code</string>
-    <string name="about_source_soon">GitHub · with the first release</string>
     <string name="about_licenses">[component licenses]</string>
     <string name="path_licenses">settings/licenses</string>
     <string name="lic_title">LICENSES</string>
@@ -411,4 +416,31 @@
         <item quantity="one">it is optional; without it downloads may stop while the screen is off.</item>
         <item quantity="other">all are optional; without them downloads may stop while the screen is off.</item>
     </plurals>
+
+    <!-- Update of the app itself -->
+    <string name="update_new">new version available: %1$s</string>
+    <string name="update_notes">what\'s new: %1$s</string>
+    <string name="update_now">UPDATE NOW</string>
+    <string name="update_later">[later]</string>
+    <string name="update_downloading">downloading update · %1$s</string>
+    <string name="update_verified">update verified.</string>
+    <string name="update_ready">press \"Update\" on Android\'s install screen · your settings, accounts and history are kept</string>
+    <string name="update_working">Installing interrupts the downloads that are running. You can wait for them, or continue them where they stopped after the update.</string>
+    <string name="update_permission">Android asks once for permission before an app may open the install screen. Allow Burock DoCo on the page that opens and come back. The app uses this only for its own updates.</string>
+    <string name="update_install">[ INSTALL ]</string>
+    <string name="update_failed">the update could not be installed.</string>
+    <string name="update_safe">The version you are using was not changed.</string>
+    <string name="update_by_hand">[download from GitHub]</string>
+    <string name="update_done">updated to version %1$s</string>
+    <string name="update_err_network">The download could not be completed, check your internet connection.</string>
+    <string name="update_err_not_verified">The downloaded file could not be verified; it may not be the real Burock DoCo. So it was deleted and not installed.</string>
+
+    <!-- Back to the defaults -->
+    <string name="cancel">cancel</string>
+    <string name="reset_open">[restore default settings]</string>
+    <string name="reset_title">restore default settings</string>
+    <string name="reset_what">Reset: theme and custom colors, mode, screen orientation, language (the phone\'s), download settings, clipboard link and keep history.</string>
+    <string name="reset_kept">Kept: connected accounts, history, downloaded files, the queue and Android permissions.</string>
+    <string name="reset_do">reset</string>
+    <string name="reset_done">settings are back to their defaults.</string>
 </resources>

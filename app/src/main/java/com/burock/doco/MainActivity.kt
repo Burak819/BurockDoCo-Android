@@ -56,14 +56,15 @@ class MainActivity : AppCompatActivity() {
     /** "Share › Burock DoCo" in another app: a link is downloaded, videos are repaired. */
     private fun takeShared(intent: Intent) {
         val files = when (intent.action) {
-            Intent.ACTION_SEND -> listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+            // Some apps add a preview picture to a link.
+            Intent.ACTION_SEND -> if (intent.type?.startsWith("video/") != true) emptyList() else listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
             Intent.ACTION_SEND_MULTIPLE -> IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             else -> return
         }
         // Another app could name one of this app's own files, which only this app can read.
-        val foreign = files.filter { it.scheme == "content" && it.authority?.startsWith(packageName) != true }
+        val foreign = files.filter { it.scheme == "content" && it.authority?.substringAfterLast('@')?.startsWith(packageName) != true }
         if (foreign.isNotEmpty()) tools.share(foreign)
-        else intent.getStringExtra(Intent.EXTRA_TEXT)?.takeIf { it.isNotBlank() }?.let(download::share)
+        else intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf { it.isNotBlank() }?.let(download::share)
     }
 
     /** Folding, unfolding and docking recreate the activity, so the size is read again each time. */

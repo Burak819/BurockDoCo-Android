@@ -5,14 +5,34 @@ import java.io.File
 /** Stops one piece of work from another thread: running programs are ended, and [check] ends the code between them. */
 class StopSignal {
     private val running = mutableSetOf<Process>()
+    private var complete = false
 
     @Volatile
     var stopped = false
         private set
 
-    fun stop() {
-        stopped = true
+    /** Ends the work, unless it was [complete] before: then the answer is false and nothing happens. */
+    fun stop(): Boolean {
+        if (!request()) return false
         synchronized(running) { running.toList() }.forEach(::killTree)
+        return true
+    }
+
+    /** The first half of [stop], which takes no time; the programs are not ended yet. */
+    @Synchronized
+    fun request(): Boolean {
+        if (!complete) stopped = true
+        return !complete
+    }
+
+    /**
+     * Called right before the step that makes the result visible to the user. Either this or [stop] comes first and
+     * wins: work that is stopped throws [Stopped] here, and work that is complete cannot be stopped any more.
+     */
+    @Synchronized
+    fun complete() {
+        check()
+        complete = true
     }
 
     fun check() {

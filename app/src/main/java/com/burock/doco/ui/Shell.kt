@@ -3,6 +3,7 @@ package com.burock.doco.ui
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -61,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.os.LocaleListCompat
 import androidx.window.core.layout.WindowSizeClass
 import androidx.window.core.layout.WindowSizeClass.Companion.HEIGHT_DP_MEDIUM_LOWER_BOUND
 import androidx.window.core.layout.WindowSizeClass.Companion.WIDTH_DP_EXPANDED_LOWER_BOUND
@@ -145,6 +147,7 @@ fun DocoApp(model: AppViewModel, download: DownloadModel, tools: ToolsModel) {
         if (first) return@DocoTheme FirstStartPages(layout, download)
         var page by rememberSaveable { mutableStateOf(Page.DOWNLOAD) }
         var deleting by rememberSaveable { mutableStateOf<Long?>(null) }
+        var question by rememberSaveable { mutableStateOf<Question?>(null) }
         val context = LocalContext.current
         val scope = rememberCoroutineScope()
         var picking by rememberSaveable { mutableStateOf<ColorRole?>(null) }
@@ -185,6 +188,24 @@ fun DocoApp(model: AppViewModel, download: DownloadModel, tools: ToolsModel) {
         BackHandler(queueOpen) { queueOpen = false }
         BackHandler(helping) { helping = false }
         BackHandler(deleting != null) { deleting = null }
+        BackHandler(question != null) { question = null }
+
+        fun carryOut(answered: Question) {
+            question = null
+            when (answered) {
+                Question.CLEAR_HISTORY -> scope.launch {
+                    Downloads.history.clear()
+                    Toast.makeText(context, R.string.dl_cleared, Toast.LENGTH_LONG).show()
+                }
+                Question.RESET -> {
+                    model.reset()
+                    download.reset()
+                    Toast.makeText(context, R.string.reset_done, Toast.LENGTH_LONG).show()
+                    // Last, because the screen is built anew if the language changes. Empty means the phone's own.
+                    AppCompatDelegate.setApplicationLocales(LocaleListCompat.getEmptyLocaleList())
+                }
+            }
+        }
 
         fun delete(entry: HistoryEntry, withFiles: Boolean) {
             deleting = null
@@ -212,7 +233,7 @@ fun DocoApp(model: AppViewModel, download: DownloadModel, tools: ToolsModel) {
             layout, page, ::open, strip,
             aside = if (aside) ({ QueueAside(jobs, layout) { helping = true } }) else null,
         ) {
-            Box(if (picking == null && !queueOpen && !helping && deleting == null) Modifier else Modifier.clearAndSetSemantics {}) {
+            Box(if (picking == null && !queueOpen && !helping && deleting == null && question == null) Modifier else Modifier.clearAndSetSemantics {}) {
                 pages.SaveableStateProvider(page) {
                     when (page) {
                         Page.HISTORY -> HistoryPage(layout) { deleting = it.id }
@@ -225,8 +246,11 @@ fun DocoApp(model: AppViewModel, download: DownloadModel, tools: ToolsModel) {
                                 Page.TOOLS -> ToolsPage(tools, layout) { helping = true }
                                 Page.SETTINGS -> SettingsPage(
                                     appearance, systemDark, layout, model::update, { open(Page.CUSTOM_THEME) },
-                                    downloadSettings, download::change,
-                                ) { open(Page.LICENSES) }
+                                    downloadSettings, download::change, { open(Page.LICENSES) }, { question = it },
+                                ) {
+                                    Downloads.startAppUpdate()
+                                    open(Page.DOWNLOAD)
+                                }
                                 Page.CUSTOM_THEME -> CustomThemePage(
                                     appearance.custom, layout, back = { open(Page.SETTINGS) }, pick = { picking = it },
                                 ) { custom -> model.update { copy(custom = custom) } }
@@ -247,6 +271,7 @@ fun DocoApp(model: AppViewModel, download: DownloadModel, tools: ToolsModel) {
                 val entry = Downloads.history.entries.collectAsState().value?.find { it.id == id }
                 if (entry != null) DeletePanel(entry, centered, { deleting = null }) { withFiles -> delete(entry, withFiles) }
             }
+            question?.let { ConfirmPanel(it, centered, { question = null }) { carryOut(it) } }
             picking?.let { role ->
                 ColorPicker(
                     role, appearance.custom, centered,

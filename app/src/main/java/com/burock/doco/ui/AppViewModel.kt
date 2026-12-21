@@ -35,6 +35,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         state.value = state.value.copy(custom = custom)
     }
 
+    fun reset() {
+        beforePicking = null
+        update { Appearance() }
+    }
+
     fun keepPreview() {
         beforePicking = null
         update { this }

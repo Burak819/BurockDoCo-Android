@@ -44,7 +44,7 @@ class Pipeline(
             return attempt(known ?: read())
         } catch (e: EngineError) {
             // Addresses that no longer work, or a badly solved player: read the link once more.
-            if (e.code != ErrorCode.FORBIDDEN && e.code != ErrorCode.FORMAT_UNAVAILABLE) throw e
+            if (e.code != ErrorCode.FORBIDDEN && e.code != ErrorCode.FORMAT_UNAVAILABLE) throw extractor.explain(e, request.url)
             AppLog.add("The site refused the download, reading the link again: $e")
             onProgress(Progress(Step.PREPARING))
             return attempt(read())
@@ -84,6 +84,8 @@ class Pipeline(
             }
         }
         if (files.isEmpty()) throw errors.first()
+        // The last item may have been one that failed or was saved in an earlier run.
+        stop.complete()
         return Finished(files, errors.size)
     }
 
@@ -124,9 +126,16 @@ class Pipeline(
             info.items.size > 1 && task.index > 0 -> "$stem - ${task.index}" to Numbers.ANDROID
             else -> stem to Numbers.ANDROID
         }
-        val uri = MediaSaver.save(context, File(dir, RESULT), name, ready.extension, ready.kind, stop, numbers).toString()
-        write(marker, ready.copy(uri = uri).toJson())
-        File(dir, RESULT).delete()
+        val last = i == tasks.lastIndex
+        val note = File(dir, SAVED_NOTE)
+        // The app may have been killed right after it had saved this one.
+        val uri = (MediaSaver.finished(context, note)?.also { if (last) stop.complete() else stop.check() }
+            ?: MediaSaver.save(context, File(dir, RESULT), name, ready.extension, ready.kind, stop, last, note, numbers)).toString()
+        // It is in the gallery, so nothing may turn this into a failed download any more; the note knows it as well.
+        runCatching {
+            write(marker, ready.copy(uri = uri).toJson())
+            File(dir, RESULT).delete()
+        }
         return SavedFile(uri, ready.kind, ready.label, ready.size)
     }
 

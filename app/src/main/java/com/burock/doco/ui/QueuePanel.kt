@@ -167,9 +167,7 @@ fun QueueList(jobs: List<DownloadJob>, onHelp: () -> Unit) {
                 Rule()
             }
         }
-        if (jobs.any { it.state == JobState.DONE }) LinkText(stringResource(R.string.queue_clear), 12) {
-            jobs.filter { it.state == JobState.DONE }.forEach { Downloads.remove(it.id) }
-        }
+        if (jobs.any { it.state == JobState.DONE }) LinkText(stringResource(R.string.queue_clear), 12, onClick = Downloads::clearDone)
     }
 }
 
@@ -215,7 +213,7 @@ private fun JobRow(job: DownloadJob, onHelp: () -> Unit) {
                 }
                 if (job.state == JobState.FAILED) SmallButton(stringResource(R.string.try_again), accent = true) { Downloads.resume(job.id) }
                 if (needsHelp(context, job)) SmallButton(stringResource(R.string.queue_help), onClick = onHelp)
-                SmallButton(stringResource(R.string.queue_cancel)) { Downloads.remove(job.id) }
+                SmallButton(stringResource(R.string.queue_cancel)) { Downloads.cancel(job.id) }
             }
         }
     }

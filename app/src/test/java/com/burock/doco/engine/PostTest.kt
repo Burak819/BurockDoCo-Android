@@ -32,6 +32,10 @@ class PostTest {
         assertEquals(2_660_000L, info.compatible[1].size)
         assertEquals(listOf("tr"), info.subtitles)
         assertEquals(listOf("en", "tr"), info.audioLanguages)
+        assertEquals("en", info.soundLanguage(turkish = false))
+        assertEquals("tr", info.soundLanguage(turkish = true))
+        assertEquals("en", info.copy(audioLanguages = listOf("en", "de")).soundLanguage(turkish = true))
+        assertEquals(null, info.copy(audioLanguages = emptyList()).soundLanguage(turkish = true))
         assertTrue(info.items.isEmpty() && info.hasAudio)
     }
 
@@ -155,5 +159,12 @@ class PostTest {
         val video = buildPost("u", Platform.TIKTOK, yt, GalleryPost(listOf(item(1, 0, GalleryKind.VIDEO)), "desc")).info
         assertTrue(video.items.isEmpty())
         assertEquals("Video", video.title)
+    }
+
+    @Test
+    fun aDamagedAnswerIsNotRepeatedInTheError() {
+        val error = runCatching { parseYtDlp("""{"formats":[{"url":"https://signed.example/SECRET","cookies":"SECRET" """, Platform.INSTAGRAM) }.exceptionOrNull()
+        assertEquals(ErrorCode.INTERNAL, (error as EngineError).code)
+        assertEquals(false, "SECRET" in error.stackTraceToString())
     }
 }

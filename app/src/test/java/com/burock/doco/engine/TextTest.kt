@@ -11,7 +11,7 @@ import org.junit.Test
 /** Links, file names, progress lines and what may reach the log. */
 class TextTest {
     @After
-    fun reset() = Platform.entries.forEach { Redactor.setSecrets(it, emptyList()) }
+    fun reset() = Redactor.forget()
 
     private fun codeOf(link: String) = assertThrows(EngineError::class.java) { detectLink(link) }.code
 
@@ -100,8 +100,8 @@ class TextTest {
 
     @Test
     fun hidesCookieValues() {
-        Redactor.setSecrets(Platform.INSTAGRAM, listOf("12345%3AsecretValue", "1"))
-        Redactor.setSecrets(Platform.FACEBOOK, listOf("77:facebookValue"))
+        Redactor.addSecrets(listOf("12345%3AsecretValue", "1"))
+        Redactor.addSecrets(listOf("77:facebookValue"))
         val out = Redactor.clean("GET x 12345%3AsecretValue 77:facebookValue; sessionid=abc123; c_user=1000555; \"csrftoken\": \"zzz999\" 1080p")
         listOf("secretValue", "facebookValue", "abc123", "1000555", "zzz999").forEach { assertFalse(it in out) }
         assertTrue("1080p" in out)

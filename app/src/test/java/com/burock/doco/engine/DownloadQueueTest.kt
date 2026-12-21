@@ -175,4 +175,17 @@ class DownloadQueueTest {
         assertEquals(files, text.textToFiles(text.filesToText(files)))
         assertEquals(request, text.textToRequest(text.requestToText(request)))
     }
+
+    @Test
+    fun aFullDiskDoesNotStopTheApp() {
+        val broken = DownloadQueue(File(temp.root, "missing/queue.json"))
+        val job = broken.add(request, "a", null)
+        broken.update(job.id) { it.copy(state = JobState.FAILED, error = ErrorCode.DISK_FULL) }
+        broken.recover(Interruption.CLOSED, 0)
+        assertEquals(ErrorCode.DISK_FULL, broken.get(job.id)!!.error)
+        // There is room again: the next change is written.
+        File(temp.root, "missing").mkdirs()
+        broken.update(job.id) { it.copy(percent = 5.0) }
+        assertEquals(1, DownloadQueue(File(temp.root, "missing/queue.json")).jobs.value.size)
+    }
 }

@@ -1,5 +1,7 @@
 package com.burock.doco.ui
 
+import android.content.Context
+import android.content.Intent
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.OpenDocument
@@ -28,10 +30,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.burock.doco.R
 import com.burock.doco.data.DownloadSettings
@@ -43,10 +46,10 @@ import com.burock.doco.engine.MediaKind
 import com.burock.doco.engine.Platform
 import com.burock.doco.engine.PowerSettings
 import com.burock.doco.engine.SAVE_FOLDER
+import com.burock.doco.engine.UpdatePhase
 import com.burock.doco.engine.formatPercent
 import com.burock.doco.engine.formatSize
 import com.burock.doco.engine.tierLabel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /** [label] on the left, [trailing] at the right end, or below where the font leaves no room for both. */
@@ -77,7 +80,7 @@ private fun Section(title: Int, content: @Composable () -> Unit) = Column(Modifi
 private val QUALITIES = listOf(4320, 2160, 1440, 1080, 720, 480, 360, 240, 144)
 
 @Composable
-fun DownloadSection(s: DownloadSettings, change: (DownloadSettings.() -> DownloadSettings) -> Unit) = Section(R.string.set_download) {
+fun DownloadSection(s: DownloadSettings, change: (DownloadSettings.() -> DownloadSettings) -> Unit, clearHistory: () -> Unit) = Section(R.string.set_download) {
     Label(stringResource(R.string.dl_format))
     Choices(listOf(false to stringResource(R.string.dl_compatible), true to stringResource(R.string.dl_best)), s.best) { change { copy(best = it) } }
     DropdownRow(stringResource(R.string.dl_quality), QUALITIES.map { it to tierLabel(it) }, s.quality) { change { copy(quality = it) } }
@@ -96,29 +99,8 @@ fun DownloadSection(s: DownloadSettings, change: (DownloadSettings.() -> Downloa
     CheckBox(stringResource(R.string.dl_gif), s.realGifs) { change { copy(realGifs = it) } }
     Hint(stringResource(R.string.dl_gif_hint))
     CheckBox(stringResource(R.string.dl_history), s.keepHistory) { change { copy(keepHistory = it) } }
-    ClearHistory()
-}
-
-@Composable
-private fun ClearHistory() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var sure by remember { mutableStateOf(false) }
-    // The question goes away by itself, so that a later touch does not clear anything by surprise.
-    LaunchedEffect(sure) {
-        if (sure) delay(4000)
-        sure = false
-    }
     SettingRow(stringResource(R.string.dl_clear), stringResource(R.string.dl_clear_hint)) {
-        LinkText(stringResource(if (sure) R.string.dl_clear_sure else R.string.dl_clear_do), 12) {
-            if (!sure) sure = true else {
-                sure = false
-                scope.launch {
-                    Downloads.history.clear()
-                    Toast.makeText(context, R.string.dl_cleared, Toast.LENGTH_LONG).show()
-                }
-            }
-        }
+        LinkText(stringResource(R.string.dl_clear_do), 12, onClick = clearHistory)
     }
 }
 
@@ -156,12 +138,12 @@ private fun AccountRow(short: String, platform: Platform, account: Account?, nee
     val login = rememberLauncherForActivityResult(StartActivityForResult()) {}
     Column {
         FlowRow(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, itemVerticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.padding(vertical = 8.dp).semantics(mergeDescendants = true) {}, Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.padding(vertical = 8.dp), Arrangement.spacedBy(4.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     DocoText(short, color = c.accentText, weight = FontWeight.ExtraBold)
                     DocoText(platform.displayName.lowercase(java.util.Locale.ROOT), weight = FontWeight.Bold)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                     when {
                         account == null -> Box(Modifier.size(8.dp).border(1.dp, c.dim, CircleShape))
                         else -> Box(Modifier.size(9.dp).background(if (account.expired) c.danger else c.success, CircleShape))
@@ -174,12 +156,16 @@ private fun AccountRow(short: String, platform: Platform, account: Account?, nee
                         ).joinToString(" · ")
                     }
                     DocoText(state, color = if (account?.expired == true) c.danger else c.muted, size = 12)
+                    if (account?.expired == true) {
+                        DocoText("·", Modifier.clearAndSetSemantics {}, c.muted, 12)
+                        LinkText(stringResource(R.string.ac_again), 12) { login.launch(LoginActivity.intent(context, platform)) }
+                    }
                 }
                 if (account == null) Hint(neededFor)
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (account == null || account.expired)
-                    LinkText(stringResource(if (account == null) R.string.ac_connect else R.string.ac_again), 12) { login.launch(LoginActivity.intent(context, platform)) }
+            // On one line with "reconnect", which is taller than the plain text of the other states.
+            Row(if (account?.expired == true) Modifier.align(Alignment.Bottom).padding(bottom = 8.dp) else Modifier) {
+                if (account == null) LinkText(stringResource(R.string.ac_connect), 12) { login.launch(LoginActivity.intent(context, platform)) }
                 if (account != null) LinkText(stringResource(R.string.ac_remove), 12, muted = account.expired) {
                     Downloads.disconnect(platform)
                     Toast.makeText(context, context.getString(R.string.ac_removed, platform.displayName), Toast.LENGTH_SHORT).show()
@@ -229,17 +215,18 @@ private fun StateRow(label: String, on: Boolean?, yes: Int, no: Int, open: () ->
 // ------------------------------------------------------------------ update and about
 
 @Composable
-fun UpdateSection() = Section(R.string.set_update) {
+fun UpdateSection(startUpdate: () -> Unit) = Section(R.string.set_update) {
     val c = LocalDocoColors.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
-    SettingRow(stringResource(R.string.up_app)) { DocoText("$version") }
+    val online by Downloads.online.collectAsState()
+    AppVersion(startUpdate)
     val status by Downloads.ytDlp.collectAsState()
     val state = when (status.current) {
         null -> null
         true -> stringResource(R.string.up_current)
-        false -> stringResource(R.string.up_failed)
+        // Without internet the update could not even be tried.
+        false -> stringResource(if (online) R.string.up_failed else R.string.up_offline)
     }
     SettingRow("yt-dlp ${status.version.orEmpty()}", listOfNotNull(stringResource(R.string.up_weekly), state).joinToString(" · ")) {
         if (status.current != null) LinkText(stringResource(R.string.up_do), 12, onClick = Downloads::updateYtDlp)
@@ -259,9 +246,47 @@ fun UpdateSection() = Section(R.string.set_update) {
     }
 }
 
+/** The version on the phone and whether there is a newer one. */
+@Composable
+private fun AppVersion(startUpdate: () -> Unit) {
+    val c = LocalDocoColors.current
+    val context = LocalContext.current
+    val version = remember { context.packageManager.getPackageInfo(context.packageName, 0).versionName }
+    val update by Downloads.appUpdate.status.collectAsState()
+    val next = update.next
+    val busy = update.phase == UpdatePhase.CHECKING || update.phase == UpdatePhase.DOWNLOADING
+    val state = when {
+        !Downloads.appUpdate.supported -> stringResource(R.string.up_own_build)
+        next != null -> stringResource(R.string.update_new, next.version)
+        update.checked == true -> stringResource(R.string.up_current)
+        update.checked == false -> stringResource(R.string.up_not_checked)
+        else -> null
+    }
+    SettingRow(stringResource(R.string.up_app), state) { DocoText("$version") }
+    if (Downloads.appUpdate.supported) FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+        if (busy) Box(Modifier.heightIn(min = TOUCH), Alignment.CenterStart) {
+            val percent = formatPercent(context, update.percent.toDouble())
+            DocoText(spinner() + " " + if (next != null && update.phase == UpdatePhase.DOWNLOADING) percent else stringResource(R.string.up_checking), color = c.accentText, size = 12)
+        } else {
+            if (next != null) LinkText(stringResource(R.string.up_app_do), 12, onClick = startUpdate)
+            LinkText(stringResource(R.string.up_check), 12, onClick = Downloads::checkForAppUpdate)
+        }
+    }
+}
+
 @Composable
 fun AboutSection(openLicenses: () -> Unit) = Section(R.string.set_about) {
     SettingRow(stringResource(R.string.about_license)) { DocoText("GPL-3.0") }
-    SettingRow(stringResource(R.string.about_source)) { DocoText(stringResource(R.string.about_source_soon), color = LocalDocoColors.current.dim, size = 12) }
+    val context = LocalContext.current
+    SettingRow(stringResource(R.string.about_source)) { LinkText("[GitHub]", 12) { openPage(context, SOURCE_CODE) } }
     LinkText(stringResource(R.string.about_licenses), 12, onClick = openLicenses)
+}
+
+/** The code of this app, under the GPL-3.0. */
+private const val SOURCE_CODE = "https://github.com/Burak819/BurockDoCo-Android"
+
+/** Opens an address in the phone's browser. */
+fun openPage(context: Context, address: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, address.toUri())) }
+        .onFailure { Toast.makeText(context, address, Toast.LENGTH_LONG).show() }
 }

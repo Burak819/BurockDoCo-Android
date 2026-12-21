@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONObject
 import java.io.File
+import java.security.GeneralSecurityException
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -40,12 +41,19 @@ class CookieVault(context: Context) {
 
     @Synchronized
     fun save(platform: Platform, session: Session) {
-        Redactor.setSecrets(platform, parseCookies(session.cookies).map { it.value })
+        Redactor.addSecrets(parseCookies(session.cookies).map { it.value })
         val json = JSONObject().put("cookies", session.cookies).put("username", session.account.username)
             .put("imported", session.account.imported).put("expired", session.account.expired)
-        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key(platform)) }
+        val encrypted = try {
+            encrypt(platform, json.toString())
+        } catch (e: GeneralSecurityException) {
+            // Android has damaged the key. What it had encrypted is lost anyway, so a new one takes its place.
+            AppLog.add("The key for $platform is replaced: ${e.javaClass.name}")
+            store().deleteEntry(alias(platform))
+            encrypt(platform, json.toString())
+        }
         val fresh = File(folder, "${file(platform).name}.new")
-        fresh.writeBytes(cipher.iv + cipher.doFinal(json.toString().toByteArray()))
+        fresh.writeBytes(encrypted)
         check(fresh.renameTo(file(platform))) { "could not save the session" }
         state.value += platform to session.account
     }
@@ -55,7 +63,7 @@ class CookieVault(context: Context) {
     fun load(platform: Platform): Session? {
         val session = if (!file(platform).exists()) null
         else runCatching { decrypt(platform) }.onFailure { AppLog.add("The $platform session cannot be read: ${it.javaClass.name}") }.getOrNull()
-        Redactor.setSecrets(platform, session?.let { parseCookies(it.cookies) }.orEmpty().map { it.value })
+        if (session != null) Redactor.addSecrets(parseCookies(session.cookies).map { it.value })
         state.value = if (session == null) state.value - platform else state.value + (platform to session.account)
         return session
     }
@@ -71,9 +79,13 @@ class CookieVault(context: Context) {
     @Synchronized
     fun clear(platform: Platform) {
         file(platform).delete()
-        KeyStore.getInstance(PROVIDER).apply { load(null) }.deleteEntry(alias(platform))
-        Redactor.setSecrets(platform, emptyList())
+        store().deleteEntry(alias(platform))
         state.value -= platform
+    }
+
+    private fun encrypt(platform: Platform, text: String): ByteArray {
+        val cipher = Cipher.getInstance(TRANSFORMATION).apply { init(Cipher.ENCRYPT_MODE, key(platform)) }
+        return cipher.iv + cipher.doFinal(text.toByteArray())
     }
 
     private fun decrypt(platform: Platform): Session {
@@ -87,9 +99,10 @@ class CookieVault(context: Context) {
 
     private fun alias(platform: Platform) = "${platform.name.lowercase()}-session"
 
+    private fun store() = KeyStore.getInstance(PROVIDER).apply { load(null) }
+
     private fun key(platform: Platform): SecretKey {
-        val store = KeyStore.getInstance(PROVIDER).apply { load(null) }
-        (store.getKey(alias(platform), null) as? SecretKey)?.let { return it }
+        (store().getKey(alias(platform), null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, PROVIDER).run {
             init(
                 KeyGenParameterSpec.Builder(alias(platform), KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)

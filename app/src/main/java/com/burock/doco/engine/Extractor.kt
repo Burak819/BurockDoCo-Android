@@ -6,22 +6,29 @@ import java.util.concurrent.FutureTask
 import kotlin.concurrent.thread
 
 /** Reads a link: asks yt-dlp and (for posts) gallery-dl at the same time and combines what they found. */
-class Extractor(private val tools: Toolbox, private val vault: CookieVault, private val storyTitle: (user: String) -> String) {
+class Extractor internal constructor(
+    private val tools: Toolbox, private val vault: CookieVault, private val check: AccountCheck, private val storyTitle: (user: String) -> String,
+) {
     /** Blocks; throws [EngineError] or [Stopped]. */
     fun read(link: Link, stop: StopSignal): Post {
         val session = session(link.platform)
         try {
             return read(link, session, stop)
         } catch (e: EngineError) {
-            if (e.code != ErrorCode.SESSION_EXPIRED) throw e
-            // A dead internet connection looks different; here the site answered that nobody is signed in.
-            if (AccountCheck(vault).ask(link.platform).signedOut) {
-                vault.update(link.platform) { copy(expired = true) }
-                throw e
-            }
-            val story = "/stories/" in link.url.lowercase()
-            throw EngineError(if (story) ErrorCode.WITHHELD_STORY else ErrorCode.WITHHELD_POST, link.platform, e.detail)
+            throw explain(e, link.url)
         }
+    }
+
+    /**
+     * A site asks for a sign-in although there is a session: asks it whether the session has ended, or whether it
+     * just does not hand out this content.
+     */
+    internal fun explain(e: EngineError, url: String): EngineError {
+        val platform = e.platform
+        if (e.code != ErrorCode.SESSION_EXPIRED || platform == null) return e
+        if (vault.accounts.value[platform]?.expired == true || check.check(platform) == SessionState.ENDED) return e
+        val story = "/stories/" in url.lowercase()
+        return EngineError(if (story) ErrorCode.WITHHELD_STORY else ErrorCode.WITHHELD_POST, platform, e.detail)
     }
 
     /** The saved cookies of the link's account as a cookie file, or null. */
