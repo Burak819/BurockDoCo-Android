@@ -56,7 +56,7 @@ function Invoke-GradleWithKey([string]$Arguments) {
 }
 
 $output = "$root\app\build\outputs\apk\release"
-Remove-Item "$output\*" -Force -ErrorAction SilentlyContinue
+if (Test-Path -LiteralPath $output) { Get-ChildItem -LiteralPath $output | Remove-Item -Recurse -Force }
 Invoke-GradleWithKey ":app:assembleRelease --no-daemon --no-configuration-cache -Pkotlin.compiler.execution.strategy=in-process"
 $apk = "$output\app-release.apk"
 if (-not (Test-Path -LiteralPath $apk)) { throw "No signed APK was built." }
